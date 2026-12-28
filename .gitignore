@@ -1,0 +1,24 @@
+# Build output
+target/
+**/target/
+
+# Runtime state (SQLite databases, pushed seeds)
+data/
+**/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+
+# Local configuration and secrets (environment files, secret files)
+.env
+.env.*
+*.secret
+secrets/
+
+# OS / editor noise
+.DS_Store
+*.swp
+.idea/
+.vscode/

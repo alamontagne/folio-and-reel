@@ -1,0 +1,195 @@
+{
+  "folder_id": "1000000000000000002",
+  "folder_name": "To watch",
+  "note": "Synthetic sample seed for Reel. Authors and posts are invented. Video and poster URLs point at the bundled sample clips under reel/frontend/media so the demo plays offline.",
+  "folder_ids": [
+    "1900200000000000001",
+    "1900200000000000002",
+    "1900200000000000003",
+    "1900200000000000004"
+  ],
+  "unavailable": [],
+  "posts": {
+    "data": [
+      {
+        "id": "1900200000000000001",
+        "author_id": "9000000101",
+        "created_at": "2026-12-24T22:10:00Z",
+        "text": "Why projection rooms are painted black https://t.co/sample0001",
+        "lang": "en",
+        "edit_history_tweet_ids": [
+          "1900200000000000001"
+        ],
+        "attachments": {
+          "media_keys": [
+            "13_1800200000000000001"
+          ]
+        },
+        "media_metadata": [
+          {
+            "media_key": "13_1800200000000000001"
+          }
+        ]
+      },
+      {
+        "id": "1900200000000000002",
+        "author_id": "9000000102",
+        "created_at": "2026-12-22T01:35:00Z",
+        "text": "Night tide at the cove, shot on 16mm https://t.co/sample0002",
+        "lang": "en",
+        "edit_history_tweet_ids": [
+          "1900200000000000002"
+        ],
+        "attachments": {
+          "media_keys": [
+            "13_1800200000000000002"
+          ]
+        },
+        "media_metadata": [
+          {
+            "media_key": "13_1800200000000000002"
+          }
+        ]
+      },
+      {
+        "id": "1900200000000000003",
+        "author_id": "9000000103",
+        "created_at": "2026-12-19T18:05:00Z",
+        "text": "A slow tour of the last single-screen cinema in town https://t.co/sample0003",
+        "lang": "en",
+        "edit_history_tweet_ids": [
+          "1900200000000000003"
+        ],
+        "attachments": {
+          "media_keys": [
+            "13_1800200000000000003"
+          ]
+        },
+        "media_metadata": [
+          {
+            "media_key": "13_1800200000000000003"
+          }
+        ]
+      },
+      {
+        "id": "1900200000000000004",
+        "author_id": "9000000104",
+        "created_at": "2026-12-16T14:20:00Z",
+        "text": "How colourists grade for a dark room https://t.co/sample0004",
+        "lang": "en",
+        "edit_history_tweet_ids": [
+          "1900200000000000004"
+        ],
+        "attachments": {
+          "media_keys": [
+            "13_1800200000000000004"
+          ]
+        },
+        "media_metadata": [
+          {
+            "media_key": "13_1800200000000000004"
+          }
+        ]
+      }
+    ],
+    "includes": {
+      "media": [
+        {
+          "media_key": "13_1800200000000000001",
+          "type": "video",
+          "duration_ms": 32000,
+          "width": 960,
+          "height": 540,
+          "preview_image_url": "media/poster-01.jpg",
+          "variants": [
+            {
+              "bit_rate": 1200000,
+              "content_type": "video/mp4",
+              "url": "media/clip-amber.mp4"
+            }
+          ],
+          "public_metrics": {
+            "view_count": 1001
+          }
+        },
+        {
+          "media_key": "13_1800200000000000002",
+          "type": "video",
+          "duration_ms": 36000,
+          "width": 960,
+          "height": 540,
+          "preview_image_url": "media/poster-03.jpg",
+          "variants": [
+            {
+              "bit_rate": 1200000,
+              "content_type": "video/mp4",
+              "url": "media/clip-tide.mp4"
+            }
+          ],
+          "public_metrics": {
+            "view_count": 1002
+          }
+        },
+        {
+          "media_key": "13_1800200000000000003",
+          "type": "video",
+          "duration_ms": 40000,
+          "width": 960,
+          "height": 540,
+          "preview_image_url": "media/poster-05.jpg",
+          "variants": [
+            {
+              "bit_rate": 1200000,
+              "content_type": "video/mp4",
+              "url": "media/clip-cedar.mp4"
+            }
+          ],
+          "public_metrics": {
+            "view_count": 1003
+          }
+        },
+        {
+          "media_key": "13_1800200000000000004",
+          "type": "video",
+          "duration_ms": 28000,
+          "width": 960,
+          "height": 540,
+          "preview_image_url": "media/poster-07.jpg",
+          "variants": [
+            {
+              "bit_rate": 1200000,
+              "content_type": "video/mp4",
+              "url": "media/clip-ridge.mp4"
+            }
+          ],
+          "public_metrics": {
+            "view_count": 1004
+          }
+        }
+      ],
+      "users": [
+        {
+          "id": "9000000101",
+          "name": "Ines Calder",
+          "username": "inescalder"
+        },
+        {
+          "id": "9000000102",
+          "name": "Tomas Reid",
+          "username": "tomasreid_film"
+        },
+        {
+          "id": "9000000103",
+          "name": "Maren Okafor",
+          "username": "marenokafor"
+        },
+        {
+          "id": "9000000104",
+          "name": "Luca Ferreira",
+          "username": "lucagrades"
+        }
+      ],
+      "tweets": []
+    }
+  }
+}

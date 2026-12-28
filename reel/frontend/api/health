@@ -1,0 +1,1 @@
+{"status":"mock","note":"Static placeholder. When the Reel backend serves Reel, it answers /api/health with status ok and Reel switches to live data."}

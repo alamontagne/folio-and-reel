@@ -1,0 +1,81 @@
+# Folio + Reel. From the repo root: docker compose up -d
+# Folio: http://localhost:8789    Reel: http://localhost:8790
+# Both start with the bundled synthetic sample seeds. No API keys needed.
+
+services:
+  folio:
+    build:
+      context: ./folio
+    image: folio-and-reel/folio:latest
+    container_name: folio
+    restart: unless-stopped
+    stop_grace_period: 45s
+    ports:
+      - "8789:8789"
+    volumes:
+      - folio-data:/data
+    environment:
+      PORT: "8789"
+      BIND: "0.0.0.0"
+      DB_PATH: "/data/folio.sqlite"
+      STATIC_DIR: "/app/frontend"
+      SYNC_PROVIDER: "fixture"
+      FIXTURE_PATH: "/app/fixtures/sample-seed.json"
+      # Newest seed pushed via POST /api/sync/seed, kept in the folio-data volume.
+      LIVE_SEED_PATH: "/data/to-read-live-seed.json"
+      SEED_ON_START: "1"
+      SUMMARY_MIN_WORDS: "600"
+      # Optional sync settings. Put real values in a local, untracked env file or your secret store.
+      # API_TOKEN: ""
+      # ALLOWED_HOSTS: "folio.your-domain.example.com"
+      # SYNC_WEBHOOK_URL: ""
+      # SYNC_WEBHOOK_SECRET: ""
+      # SYNC_PUSH_TOKEN: ""
+      # SYNC_PROVIDER: "xapi"
+      # X_USER_ID: ""
+      # X_FOLDER_ID: ""
+      # X_ACCESS_TOKEN: ""
+      # X_REFRESH_TOKEN: ""
+      # X_CLIENT_ID: ""
+      # X_CLIENT_SECRET: ""
+
+  reel:
+    build:
+      context: ./reel
+    image: folio-and-reel/reel:latest
+    container_name: reel
+    restart: unless-stopped
+    stop_grace_period: 45s
+    ports:
+      - "8790:8790"
+    volumes:
+      - reel-data:/data
+    environment:
+      PORT: "8790"
+      BIND: "0.0.0.0"
+      DB_PATH: "/data/reel.sqlite"
+      STATIC_DIR: "/app/frontend"
+      SYNC_PROVIDER: "fixture"
+      FIXTURE_PATH: "/app/fixtures/sample-seed.json"
+      # Persistent seed: pushed seeds land here so restarts keep the latest pushed seed.
+      SEED_PATH: "/data/to-watch.live.json"
+      SEED_ON_START: "1"
+      PLEX_ARCHIVER: "off"
+      # Optional sync settings.
+      # API_TOKEN: ""
+      # SYNC_WEBHOOK_URL: ""
+      # SYNC_WEBHOOK_SECRET: ""
+      # SYNC_PUSH_TOKEN: ""
+      # SYNC_PROVIDER: "xapi"
+      # X_USER_ID: ""
+      # X_FOLDER_ID: ""
+      # X_ACCESS_TOKEN: ""
+      # X_REFRESH_TOKEN: ""
+      # X_CLIENT_ID: ""
+      # X_CLIENT_SECRET: ""
+      # PLEX_ARCHIVER: "direct"
+      # PLEX_X_VIDEOS_DIR: "/plex/X Videos"
+
+volumes:
+  folio-data:
+  reel-data:

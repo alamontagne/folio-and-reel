@@ -1,0 +1,22 @@
+# Reel only. From reel/: docker compose up -d   ->  http://localhost:8790
+services:
+  reel:
+    build: .
+    image: folio-and-reel/reel:latest
+    container_name: reel
+    restart: unless-stopped
+    stop_grace_period: 45s
+    ports:
+      - "8790:8790"
+    volumes:
+      - ./data:/data
+    environment:
+      PORT: "8790"
+      BIND: "0.0.0.0"
+      DB_PATH: "/data/reel.sqlite"
+      STATIC_DIR: "/app/frontend"
+      SYNC_PROVIDER: "fixture"
+      FIXTURE_PATH: "/app/fixtures/sample-seed.json"
+      SEED_PATH: "/data/to-watch.live.json"
+      SEED_ON_START: "1"
+      PLEX_ARCHIVER: "off"

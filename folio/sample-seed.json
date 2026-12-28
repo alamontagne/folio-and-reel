@@ -1,0 +1,73 @@
+{
+  "folder_id": "1000000000000000001",
+  "folder_name": "To read",
+  "note": "Synthetic sample seed for Folio. All authors, posts and links are invented examples.",
+  "items": [
+    {
+      "id": "1900000000000000101",
+      "content_type": "x_article",
+      "title": "The quiet case for boring infrastructure",
+      "author_name": "Mara Ellison",
+      "author_handle": "maraellison",
+      "published_at": "2026-12-21T13:10:00Z",
+      "source_url": "https://x.com/maraellison/status/1900000000000000101",
+      "external_url": null,
+      "lang": "en",
+      "body_text": "Reliability rarely comes from cleverness. The systems that stay up are the ones whose failure modes are understood, rehearsed, and deliberately dull.\n\nWhy boring wins\n\nEvery clever component adds a failure mode that nobody has seen yet. A boring component has been broken, fixed, and documented by thousands of people before you. When something goes wrong at three in the morning, the boring choice is the one with a search result, a runbook, and a colleague who has fixed it before.\n\nThis is not an argument against new technology. It is an argument about where novelty belongs. Put it in the product, where users notice it, and keep the plumbing underneath as plain as you can manage. The teams that ship fastest over years are usually the ones that spend the least time nursing their infrastructure.\n\nWhat to measure\n\nCount the number of pages in the last quarter, and then count how many of them came from a component nobody on the team could explain. That second number is the one to drive down. Prefer components your team can explain at 3 a.m., and rehearse failure before it rehearses you.\n\nBackups are the classic example. Nobody is excited by a nightly dump to a second disk, but the exciting backup system is the one that fails in an exciting way. Restore drills are dull, and they are the only proof that a backup exists.\n\nA short checklist\n\nWrite down the three dependencies that would hurt most if they disappeared tomorrow. For each one, write the recovery steps as if the person doing them has never seen the system. Then actually try them once. Most teams find at least one step that does not work, and finding it on a quiet afternoon is much cheaper than finding it during an outage.\n\nBoring is not the absence of ambition. It is ambition pointed at the parts that matter, with the rest kept calm on purpose.",
+      "links": [],
+      "quoted_post": null,
+      "media": []
+    },
+    {
+      "id": "1900000000000000102",
+      "content_type": "x_article",
+      "title": "How to actually finish the books you save",
+      "author_name": "Leah Okonkwo",
+      "author_handle": "leahwrites",
+      "published_at": "2026-12-18T08:45:00Z",
+      "source_url": "https://x.com/leahwrites/status/1900000000000000102",
+      "external_url": null,
+      "lang": "en",
+      "body_text": "Saving something to read later feels like reading it. It is not, and the gap between the two is where most reading lists go to die.\n\nThe saving habit\n\nA bookmark is a promise made by a busy person to a future person who will be just as busy. The list grows because saving is cheap and reading is not. After a few months the list itself becomes discouraging, and people stop opening it at all.\n\nThe fix is not more discipline. It is a smaller, calmer place to read, with the next piece already chosen, the type set for long reading, and your place kept for you when you come back.\n\nThree small rules\n\nFirst, keep one queue rather than five. Second, finish or release: if you open something twice and never get past the first screen, let it go. Third, read in sessions long enough to get past the introduction, because most pieces only become interesting after the first few minutes.\n\nProgress you can see\n\nSeeing that you are forty percent through a long essay changes how it feels. The end is no longer abstract. A short summary at the start helps too, because it tells you whether the piece is worth the next twenty minutes before you commit them.\n\nNone of this makes reading faster. It makes it more likely to happen, which is the part that was missing.",
+      "links": [],
+      "quoted_post": null,
+      "media": []
+    },
+    {
+      "id": "1900000000000000103",
+      "content_type": "long_post",
+      "title": null,
+      "author_name": "Samira Holt",
+      "author_handle": "samira_systems",
+      "published_at": "2026-12-14T17:20:00Z",
+      "source_url": "https://x.com/samira_systems/status/1900000000000000103",
+      "external_url": null,
+      "lang": "en",
+      "body_text": "Notes on running small services at home for a year.\n\nKeep state in one directory and mount it. Almost every painful upgrade I had came from state living somewhere the container did not own. One volume, one backup, one place to look.\n\nPrefer a single binary. Fewer moving parts means fewer version mismatches, and a service that starts in milliseconds is a service you are happy to restart.\n\nWrite the restore steps before you need them. I keep a short note next to each service that says where its data lives and how to bring it back. It has saved me twice.\n\nExpose as little as possible. If only your own devices need a service, keep it on your own network or behind an authenticated proxy.\n\nAnd log less, but log the things that explain failures: startup configuration, sync results, and errors with enough context to act on.",
+      "links": [],
+      "quoted_post": null,
+      "media": []
+    },
+    {
+      "id": "1900000000000000104",
+      "content_type": "external_link",
+      "title": null,
+      "author_name": "Jonas Feld",
+      "author_handle": "jonasfeld",
+      "published_at": "2026-12-09T12:00:00Z",
+      "source_url": "https://x.com/jonasfeld/status/1900000000000000104",
+      "external_url": "https://example.org/essays/local-first-again",
+      "lang": "en",
+      "body_text": "A thoughtful essay on why local-first software keeps coming back, and what changed to make it practical again. Worth the read if you care about owning your data.",
+      "links": [
+        {
+          "url": "https://example.org/essays/local-first-again",
+          "label": "example.org"
+        }
+      ],
+      "quoted_post": null,
+      "media": []
+    }
+  ],
+  "unavailable": []
+}

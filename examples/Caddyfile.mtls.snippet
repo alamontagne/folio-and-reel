@@ -1,0 +1,44 @@
+# Caddyfile snippet: expose the Folio and Reel seed-push endpoints behind mutual TLS.
+# Only clients presenting a certificate signed by your client CA can connect.
+# The apps still require their own bearer token (SYNC_PUSH_TOKEN) on POST /api/sync/seed.
+#
+# Replace:
+#   your-domain.example.com   with your hostname
+#   127.0.0.1                 with the host running the containers, if different
+#
+# Generate a private client CA and client certificates with your preferred tool
+# (for example step-ca or openssl), and keep the CA key offline.
+
+sync.your-domain.example.com {
+	tls {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /etc/caddy/mtls/client-ca.crt
+		}
+	}
+
+	# https://sync.your-domain.example.com/folio/api/sync/seed -> Folio :8789
+	handle_path /folio/* {
+		reverse_proxy 127.0.0.1:8789
+	}
+
+	# https://sync.your-domain.example.com/reel/api/sync/seed -> Reel :8790
+	handle_path /reel/* {
+		reverse_proxy 127.0.0.1:8790
+	}
+
+	handle {
+		respond 404
+	}
+}
+
+# Optional: serve the apps themselves to your own devices on separate hostnames,
+# protected however you prefer (for example the same mTLS, or a VPN-only listener).
+#
+# folio.your-domain.example.com {
+# 	reverse_proxy 127.0.0.1:8789
+# }
+#
+# reel.your-domain.example.com {
+# 	reverse_proxy 127.0.0.1:8790
+# }

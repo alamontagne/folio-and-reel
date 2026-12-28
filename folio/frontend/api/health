@@ -1,0 +1,1 @@
+{"status":"sample","note":"Static placeholder. When the Folio backend serves Folio, it answers /api/health with status ok and Folio switches to live data."}

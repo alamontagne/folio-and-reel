@@ -1,0 +1,20 @@
+{
+  "name": "Reel — Quiet X Video",
+  "short_name": "Reel",
+  "description": "Reel, a quiet player for X “to-watch” video bookmarks. Distraction-free playback with saved timestamps and Save to Plex.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0D0C0A",
+  "theme_color": "#0D0C0A",
+  "categories": ["entertainment", "video"],
+  "icons": [
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,941 @@
+{
+ "folder_id": "1000000000000000002",
+ "folder_name": "To watch",
+ "note": "Synthetic second snapshot used by the seed-push test.",
+ "folder_ids": [
+  "1900100000000000015",
+  "1900100000000000001",
+  "1900100000000000002",
+  "1900100000000000003",
+  "1900100000000000004",
+  "1900100000000000005",
+  "1900100000000000020",
+  "1900100000000000006",
+  "1900100000000000007",
+  "1900100000000000008",
+  "1900100000000000009",
+  "1900100000000000010",
+  "1900100000000000021",
+  "1900100000000000011",
+  "1900100000000000012",
+  "1900100000000000013",
+  "1900100000000000014",
+  "1900100000000000030"
+ ],
+ "unavailable": [
+  {
+   "id": "1900100000000000030",
+   "reason": "not_found"
+  }
+ ],
+ "posts": {
+  "data": [
+   {
+    "id": "1900100000000000001",
+    "author_id": "9000000001",
+    "created_at": "2026-12-25T18:35:06.000Z",
+    "text": "Placeholder: a quiet winter flight edit, scored like a classic film https://t.co/fixA0001",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000001"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000001"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000001"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000002",
+    "author_id": "9000000002",
+    "created_at": "2026-12-25T03:12:42.000Z",
+    "text": "Placeholder short film: a holiday evening in a fantasy city\n\nWorth watching again at the holidays. https://t.co/fixA0002",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000002"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000002"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000002"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000003",
+    "author_id": "9000000001",
+    "created_at": "2026-12-24T22:44:17.000Z",
+    "text": "Placeholder animated featurette spanning a long book series, made after a disappointing adaptation. https://t.co/fixA0003",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000003"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000003"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000003"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000004",
+    "author_id": "9000000003",
+    "created_at": "2026-12-23T16:11:43.000Z",
+    "text": "Placeholder: spend 17 minutes on this deep dive into getting the most out of a coding assistant. https://t.co/fixA0004",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000004"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000004"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000004"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000005",
+    "author_id": "9000000004",
+    "created_at": "2026-12-20T12:00:00.000Z",
+    "text": "Placeholder talk: why enterprise AI projects stall, and what the bottlenecks really are. https://t.co/fixA0005",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000005"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000005"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000005"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000006",
+    "author_id": "9000000006",
+    "created_at": "2026-12-18T09:30:00.000Z",
+    "text": "Placeholder homelab tour: a quiet rack, tidy cabling and a small power budget. https://t.co/fixA0006",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000006"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000006"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000006"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000007",
+    "author_id": "9000000005",
+    "created_at": "2026-12-15T20:05:00.000Z",
+    "text": "Placeholder live session: one piano, one room, forty minutes. https://t.co/fixA0007",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000007"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000007"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000007"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000008",
+    "author_id": "9000000003",
+    "created_at": "2026-12-10T14:15:00.000Z",
+    "text": "Placeholder clip: thirty seconds of a rocket landing in slow motion. https://t.co/fixA0008",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000008"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000008"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000008"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000009",
+    "author_id": "9000000004",
+    "created_at": "2026-12-05T08:00:00.000Z",
+    "text": "Placeholder lecture: the economics of compute, part one of a long series. https://t.co/fixA0009",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000009"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000009"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000009"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000010",
+    "author_id": "9000000002",
+    "created_at": "2026-11-28T19:45:00.000Z",
+    "text": "Placeholder square video: a looping animation of a paper city. https://t.co/fixA0010",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000010"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000010"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000010"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000011",
+    "author_id": "9000000006",
+    "created_at": "2026-11-20T11:11:00.000Z",
+    "text": "Placeholder: building a tiny dashboard for a home server in one evening. https://t.co/fixA0011",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000011"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000011"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000011"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000012",
+    "author_id": "9000000005",
+    "created_at": "2026-11-02T17:00:00.000Z",
+    "text": "Placeholder concert film, full length. https://t.co/fixA0012",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000012"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000012"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000012"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000013",
+    "author_id": "9000000001",
+    "created_at": "2026-10-14T10:00:00.000Z",
+    "text": "Placeholder: a mashup trailer reimagined in another style. https://t.co/fixA0013",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000013"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000013"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000013"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000014",
+    "author_id": "9000000004",
+    "created_at": "2026-09-30T13:00:00.000Z",
+    "text": "Worth watching for understanding the bottlenecks. Placeholder quote. https://t.co/fixA0014",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000014"
+    ],
+    "referenced_tweets": [
+     {
+      "type": "quoted",
+      "id": "1900100000000000090"
+     }
+    ]
+   },
+   {
+    "id": "1900100000000000020",
+    "author_id": "9000000003",
+    "created_at": "2026-12-21T10:00:00.000Z",
+    "text": "Placeholder text-only bookmark with a link https://t.co/fixB0020",
+    "lang": "en"
+   },
+   {
+    "id": "1900100000000000021",
+    "author_id": "9000000005",
+    "created_at": "2026-12-01T10:00:00.000Z",
+    "text": "Placeholder photo bookmark https://t.co/fixB0021",
+    "lang": "en",
+    "attachments": {
+     "media_keys": [
+      "3_1800100000000000021"
+     ]
+    }
+   },
+   {
+    "id": "1900100000000000015",
+    "author_id": "9000000001",
+    "created_at": "2026-12-25T18:35:06.000Z",
+    "text": "Placeholder extra clip added by a later seed push. https://t.co/fixA0015",
+    "lang": "en",
+    "edit_history_tweet_ids": [
+     "1900100000000000015"
+    ],
+    "attachments": {
+     "media_keys": [
+      "13_1800100000000000015"
+     ]
+    },
+    "media_metadata": [
+     {
+      "media_key": "13_1800100000000000015"
+     }
+    ]
+   }
+  ],
+  "includes": {
+   "media": [
+    {
+     "media_key": "13_1800100000000000001",
+     "type": "video",
+     "duration_ms": 342518,
+     "width": 3840,
+     "height": 2160,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000001/img/fixture000001.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/480x270/fixture000001256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/640x360/fixture000001832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/pl/fixture000001.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/1280x720/fixture0000012176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/1920x1080/fixture00000110368000.mp4"
+      },
+      {
+       "bit_rate": 25128000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/3840x2160/fixture00000125128000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1001
+     }
+    },
+    {
+     "media_key": "13_1800100000000000002",
+     "type": "video",
+     "duration_ms": 254628,
+     "width": 1920,
+     "height": 1080,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000002/img/fixture000002.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000002/vid/avc1/480x270/fixture000002256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000002/vid/avc1/640x360/fixture000002832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000002/pl/fixture000002.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000002/vid/avc1/1280x720/fixture0000022176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000002/vid/avc1/1920x1080/fixture00000210368000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1002
+     }
+    },
+    {
+     "media_key": "13_1800100000000000003",
+     "type": "video",
+     "duration_ms": 1240046,
+     "width": 2560,
+     "height": 1440,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000003/img/fixture000003.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000003/vid/avc1/480x270/fixture000003256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000003/vid/avc1/640x360/fixture000003832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000003/pl/fixture000003.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000003/vid/avc1/1280x720/fixture0000032176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000003/vid/avc1/1920x1080/fixture00000310368000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1003
+     }
+    },
+    {
+     "media_key": "13_1800100000000000004",
+     "type": "video",
+     "duration_ms": 992600,
+     "width": 3840,
+     "height": 2160,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000004/img/fixture000004.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000004/vid/avc1/480x270/fixture000004256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000004/vid/avc1/640x360/fixture000004832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000004/pl/fixture000004.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000004/vid/avc1/1280x720/fixture0000042176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000004/vid/avc1/1920x1080/fixture00000410368000.mp4"
+      },
+      {
+       "bit_rate": 25128000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000004/vid/avc1/3840x2160/fixture00000425128000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1004
+     }
+    },
+    {
+     "media_key": "13_1800100000000000005",
+     "type": "video",
+     "duration_ms": 3492000,
+     "width": 1920,
+     "height": 1080,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000005/img/fixture000005.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000005/vid/avc1/480x270/fixture000005256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000005/vid/avc1/640x360/fixture000005832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000005/pl/fixture000005.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000005/vid/avc1/1280x720/fixture0000052176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000005/vid/avc1/1920x1080/fixture00000510368000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1005
+     }
+    },
+    {
+     "media_key": "13_1800100000000000006",
+     "type": "video",
+     "duration_ms": 2220000,
+     "width": 1280,
+     "height": 720,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000006/img/fixture000006.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000006/vid/avc1/480x270/fixture000006256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000006/vid/avc1/640x360/fixture000006832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000006/pl/fixture000006.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000006/vid/avc1/1280x720/fixture0000062176000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1006
+     }
+    },
+    {
+     "media_key": "13_1800100000000000007",
+     "type": "video",
+     "duration_ms": 2400000,
+     "width": 640,
+     "height": 360,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000007/img/fixture000007.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000007/vid/avc1/480x270/fixture000007256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000007/vid/avc1/640x360/fixture000007832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000007/pl/fixture000007.m3u8?v=cfc"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1007
+     }
+    },
+    {
+     "media_key": "13_1800100000000000008",
+     "type": "video",
+     "duration_ms": 30120,
+     "width": 1920,
+     "height": 1080,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000008/img/fixture000008.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000008/vid/avc1/480x270/fixture000008256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000008/vid/avc1/640x360/fixture000008832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000008/pl/fixture000008.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000008/vid/avc1/1280x720/fixture0000082176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000008/vid/avc1/1920x1080/fixture00000810368000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1008
+     }
+    },
+    {
+     "media_key": "13_1800100000000000009",
+     "type": "video",
+     "duration_ms": 5400000,
+     "width": 1920,
+     "height": 1080,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000009/img/fixture000009.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000009/vid/avc1/480x270/fixture000009256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000009/vid/avc1/640x360/fixture000009832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000009/pl/fixture000009.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000009/vid/avc1/1280x720/fixture0000092176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000009/vid/avc1/1920x1080/fixture00000910368000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1009
+     }
+    },
+    {
+     "media_key": "13_1800100000000000010",
+     "type": "video",
+     "duration_ms": 14866,
+     "width": 1080,
+     "height": 1080,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000010/img/fixture000010.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000010/vid/avc1/480x480/fixture000010256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000010/vid/avc1/640x640/fixture000010832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000010/pl/fixture000010.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000010/vid/avc1/1280x1280/fixture0000102176000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1010
+     }
+    },
+    {
+     "media_key": "13_1800100000000000011",
+     "type": "video",
+     "duration_ms": 1870000,
+     "width": 480,
+     "height": 270,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000011/img/fixture000011.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000011/vid/avc1/480x270/fixture000011256000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000011/pl/fixture000011.m3u8?v=cfc"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1011
+     }
+    },
+    {
+     "media_key": "13_1800100000000000012",
+     "type": "video",
+     "duration_ms": 9051733,
+     "width": 1920,
+     "height": 1080,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000012/img/fixture000012.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000012/vid/avc1/480x270/fixture000012256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000012/vid/avc1/640x360/fixture000012832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000012/pl/fixture000012.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000012/vid/avc1/1280x720/fixture0000122176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000012/vid/avc1/1920x1080/fixture00001210368000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1012
+     }
+    },
+    {
+     "media_key": "13_1800100000000000013",
+     "type": "video",
+     "duration_ms": 96000,
+     "width": 1920,
+     "height": 1080,
+     "preview_image_url": "https://pbs.twimg.com/media/fixture000013.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000013/vid/avc1/480x270/fixture000013256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000013/vid/avc1/640x360/fixture000013832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000013/pl/fixture000013.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000013/vid/avc1/1280x720/fixture0000132176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000013/vid/avc1/1920x1080/fixture00001310368000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1013
+     }
+    },
+    {
+     "media_key": "13_1800100000000000090",
+     "type": "video",
+     "duration_ms": 304833,
+     "width": 1920,
+     "height": 1080,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000090/img/fixture000090.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000090/vid/avc1/480x270/fixture000090256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000090/vid/avc1/640x360/fixture000090832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000090/pl/fixture000090.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000090/vid/avc1/1280x720/fixture0000902176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000090/vid/avc1/1920x1080/fixture00009010368000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1090
+     }
+    },
+    {
+     "media_key": "3_1800100000000000021",
+     "type": "photo",
+     "width": 2048,
+     "height": 1072,
+     "url": "https://pbs.twimg.com/media/fixture000021.jpg"
+    },
+    {
+     "media_key": "13_1800100000000000015",
+     "type": "video",
+     "duration_ms": 342518,
+     "width": 3840,
+     "height": 2160,
+     "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/1800100000000000001/img/fixture000001.jpg",
+     "variants": [
+      {
+       "bit_rate": 256000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/480x270/fixture000001256000.mp4"
+      },
+      {
+       "bit_rate": 832000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/640x360/fixture000001832000.mp4"
+      },
+      {
+       "content_type": "application/x-mpegURL",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/pl/fixture000001.m3u8?v=cfc"
+      },
+      {
+       "bit_rate": 2176000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/1280x720/fixture0000012176000.mp4"
+      },
+      {
+       "bit_rate": 10368000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/1920x1080/fixture00000110368000.mp4"
+      },
+      {
+       "bit_rate": 25128000,
+       "content_type": "video/mp4",
+       "url": "https://video.twimg.com/amplify_video/1800100000000000001/vid/avc1/3840x2160/fixture00000125128000.mp4"
+      }
+     ],
+     "public_metrics": {
+      "view_count": 1001
+     }
+    }
+   ],
+   "users": [
+    {
+     "id": "9000000001",
+     "name": "Sample Filmmaker",
+     "username": "sample_filmmaker"
+    },
+    {
+     "id": "9000000002",
+     "name": "Sample Space Fan",
+     "username": "sample_space"
+    },
+    {
+     "id": "9000000003",
+     "name": "Sample Engineer",
+     "username": "sample_engineer"
+    },
+    {
+     "id": "9000000004",
+     "name": "Sample Analyst",
+     "username": "sample_analyst"
+    },
+    {
+     "id": "9000000005",
+     "name": "Sample Musician",
+     "username": "sample_music"
+    },
+    {
+     "id": "9000000006",
+     "name": "Sample Home Lab",
+     "username": "sample_homelab"
+    }
+   ],
+   "tweets": [
+    {
+     "id": "1900100000000000090",
+     "author_id": "9000000001",
+     "created_at": "2026-09-29T10:00:00.000Z",
+     "text": "Placeholder quoted post carrying the video. https://t.co/fixQ0090",
+     "attachments": {
+      "media_keys": [
+       "13_1800100000000000090"
+      ]
+     }
+    }
+   ]
+  }
+ }
+}
