@@ -29,7 +29,7 @@ folio/
   sample-seed.json              Synthetic Folio seed, bundled into the image
   Dockerfile                    Multi-stage build, context = folio/
   docker-compose.yml            Folio only
-  env.example                  Optional settings template (no secrets)
+  .env.example                 Optional settings template (no secrets)
   API_CONTRACT.md               Full HTTP API
 reel/
   backend/
@@ -37,7 +37,7 @@ reel/
   sample-seed.json              Synthetic Reel seed, bundled into the image
   Dockerfile                    Multi-stage build, context = reel/
   docker-compose.yml
-  env.example
+  .env.example
   API_CONTRACT.md
 ```
 
@@ -65,15 +65,17 @@ cd reel  && docker compose up -d --build
 
 Stop, keeping data: `docker compose down`. Delete data too: `docker compose down -v`.
 
-Without Docker (Rust 1.85+):
+Without Docker (Rust 1.89+):
 
 ```bash
 cd folio/backend && cargo build --release
-PORT=8789 STATIC_DIR=../frontend FIXTURE_PATH=../sample-seed.json DB_PATH=./data/folio.sqlite ./target/release/x-to-read-pass3
+PORT=8789 BIND=127.0.0.1 STATIC_DIR=../frontend FIXTURE_PATH=../sample-seed.json DB_PATH=./data/folio.sqlite ./target/release/x-to-read-pass3
 
 cd reel/backend && cargo build --release
-PORT=8790 STATIC_DIR=../frontend FIXTURE_PATH=../sample-seed.json DB_PATH=./data/reel.sqlite ./target/release/x-to-watch-pass2
+PORT=8790 BIND=127.0.0.1 STATIC_DIR=../frontend FIXTURE_PATH=../sample-seed.json DB_PATH=./data/reel.sqlite ./target/release/x-to-watch-pass2
 ```
+
+The binaries bind to `127.0.0.1` by default. A non-loopback bind requires `API_TOKEN` unless `ALLOW_INSECURE_LAN=1`.
 
 Tests:
 
@@ -91,7 +93,7 @@ No variable is required for the default demo. Defaults below are the image defau
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `PORT` | no | `8789` | Listen port |
-| `BIND` | no | `0.0.0.0` | Listen address |
+| `BIND` | no | `127.0.0.1` (binary); Compose sets `0.0.0.0` | Listen address |
 | `DB_PATH` | no | `/data/folio.sqlite` | SQLite file |
 | `STATIC_DIR` / `FRONTEND_DIR` | no | `/app/frontend` | PWA directory |
 | `SYNC_PROVIDER` | no | `fixture` | `fixture` (seed files) or `xapi` (direct X API) |
@@ -99,10 +101,12 @@ No variable is required for the default demo. Defaults below are the image defau
 | `LIVE_SEED_PATH` | no | `/data/to-read-live-seed.json` | Where `POST /api/sync/seed` stores the pushed seed; preferred over `FIXTURE_PATH` once present |
 | `SEED_ON_START` | no | `1` | Seed an empty database at startup |
 | `SUMMARY_MIN_WORDS` | no | `600` | Word count at which an item gets a summary popup |
-| `API_TOKEN` | no | unset | If set, every `/api/*` call except `GET /api/health` and `POST /api/sync/seed` needs `Authorization: Bearer <API_TOKEN>` |
+| `API_TOKEN` | no | unset | Required when `BIND` is not loopback, unless `ALLOW_INSECURE_LAN=1`. If set, every `/api/*` call except `GET /api/health` and `POST /api/sync/seed` needs `Authorization: Bearer <API_TOKEN>` |
+| `ALLOW_INSECURE_LAN` | no | unset | Set to `1` only for a trusted LAN bind without a token |
 | `ALLOWED_HOSTS` | no | unset | Extra Host header values allowed (localhost and IP literals always allowed) |
-| `TRUSTED_ORIGINS` | no | unset | Extra trusted origins |
-| `SYNC_WEBHOOK_URL` | mode 3 | unset | Where to send the signed sync webhook. Empty = local sync |
+| `TRUSTED_ORIGINS` | no | unset | Extra origins allowed for CORS |
+| `SYNC_WEBHOOK_URL` | mode 3 | unset | Where to send the signed sync webhook. Empty = local sync. Must be HTTPS except loopback or `ALLOW_INSECURE_WEBHOOK=1` |
+| `ALLOW_INSECURE_WEBHOOK` | no | unset | Allow a non-HTTPS webhook URL |
 | `SYNC_WEBHOOK_SECRET` | mode 3 | unset | HMAC secret for `X-Folio-Signature` |
 | `SYNC_PUSH_TOKEN` | mode 3 | unset | Bearer token accepted by `POST /api/sync/seed`. Empty = endpoint returns 503 |
 | `X_USER_ID` | mode 2 | empty | Your numeric X user id |
@@ -118,16 +122,19 @@ No variable is required for the default demo. Defaults below are the image defau
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `PORT` | no | `8790` | Listen port |
-| `BIND` | no | `0.0.0.0` | Listen address |
+| `BIND` | no | `127.0.0.1` (binary); Compose sets `0.0.0.0` | Listen address |
 | `DB_PATH` | no | `/data/reel.sqlite` | SQLite file |
 | `STATIC_DIR` / `FRONTEND_DIR` | no | `/app/frontend` | PWA directory |
 | `SYNC_PROVIDER` | no | `fixture` | `fixture` or `xapi` |
 | `FIXTURE_PATH` | no | `/app/fixtures/sample-seed.json` | Bundled seed copied to `SEED_PATH` on first start |
 | `SEED_PATH` | no | `/data/to-watch.live.json` | Persistent seed read by the fixture provider and replaced by `POST /api/sync/seed` |
 | `SEED_ON_START` | no | `1` | Seed an empty database at startup |
-| `API_TOKEN` | no | unset | If set, every `/api/*` call except `GET /api/health` needs `Authorization: Bearer <API_TOKEN>`. This includes `POST /api/sync/seed`, so if both are set, make `SYNC_PUSH_TOKEN` equal `API_TOKEN` or leave `API_TOKEN` unset |
-| `TRUSTED_ORIGINS` | no | unset | Extra trusted origins |
-| `SYNC_WEBHOOK_URL` | mode 3 | unset | Signed sync webhook target. Empty = local sync |
+| `API_TOKEN` | no | unset | Required when `BIND` is not loopback, unless `ALLOW_INSECURE_LAN=1`. If set, every `/api/*` call except `GET /api/health` and `POST /api/sync/seed` needs `Authorization: Bearer <API_TOKEN>` |
+| `ALLOW_INSECURE_LAN` | no | unset | Set to `1` only for a trusted LAN bind without a token |
+| `ALLOWED_HOSTS` | no | unset | Extra Host header values allowed (localhost and IP literals always allowed) |
+| `TRUSTED_ORIGINS` | no | unset | Extra origins allowed for CORS |
+| `SYNC_WEBHOOK_URL` | mode 3 | unset | Signed sync webhook target. Empty = local sync. Must be HTTPS except loopback or `ALLOW_INSECURE_WEBHOOK=1` |
+| `ALLOW_INSECURE_WEBHOOK` | no | unset | Allow a non-HTTPS webhook URL |
 | `SYNC_WEBHOOK_SECRET` | mode 3 | unset | HMAC secret for `X-Reel-Signature` |
 | `SYNC_PUSH_TOKEN` | mode 3 | unset | Bearer token accepted by `POST /api/sync/seed` |
 | `X_USER_ID` | mode 2 | empty | Your numeric X user id |
@@ -139,6 +146,7 @@ No variable is required for the default demo. Defaults below are the image defau
 | `PLEX_X_VIDEOS_DIR` / `PLEX_ARCHIVE_DIR` | no | `./data/plex-x-videos` | Archive destination |
 | `YTDLP_PATH` / `YTDLP_BIN` | no | `yt-dlp` | yt-dlp binary |
 | `YTDLP_COOKIES_FILE` | no | unset | Optional cookies file for yt-dlp |
+| `ARCHIVE_MAX_BYTES` | no | `8589934592` | Maximum archived download size |
 
 Never commit real tokens. Keep them in an untracked local file or a secret manager.
 
@@ -351,10 +359,11 @@ After receiving the webhook, the automation fetches the folder and pushes the se
 1. **Persist `/data`.** The SQLite database and pushed seeds live in `/data`. The root compose file uses named volumes `folio-data` and `reel-data`; the per-app files bind-mount `./data`. Without a volume, progress is lost when the container is recreated.
 2. **`no-referrer` for `video.twimg.com`.** X's video CDN returns HTTP 403 when a request carries a Referer from another origin. Reel sets `<meta name="referrer" content="no-referrer">` and `referrerpolicy="no-referrer"` on `<video>`. If you add a proxy or change the HTML, keep both. A proxy must not add a Referer.
 3. **`?local=1` on page load.** In webhook mode, `POST /api/sync` fires the webhook. Folio's quiet refresh when the app opens calls `POST /api/sync?local=1`, which syncs from the local seed and never fires the webhook. Reel does not sync on open; only a tap on Sync calls `POST /api/sync`. Agents or scripts that refresh data should use `?local=1` unless they intend to trigger the automation.
-4. **Seed push auth.** `POST /api/sync/seed` uses `SYNC_PUSH_TOKEN`, not `API_TOKEN`. On Folio it is exempt from `API_TOKEN`. On Reel, a configured `API_TOKEN` is checked first (see table).
-5. **Empty `folder_ids`.** Reel rejects a seed with no `folder_ids`, because it would mark every video as removed.
+4. **Seed push auth.** `POST /api/sync/seed` uses `SYNC_PUSH_TOKEN`, not `API_TOKEN`. Keep the two tokens distinct.
+5. **Empty seeds.** Folio rejects a seed with a missing or empty `items` array. Reel rejects a seed with no `folder_ids`, because it would mark every video as removed.
 6. **Startup seeding only fills an empty database.** Changing the bundled sample after first start does not replace existing rows; push a seed or clear the volume.
-7. **Unauthenticated by default.** Set `API_TOKEN` or use an authenticating proxy before exposing either port.
+7. **Loopback by default.** A non-loopback bind refuses to start without `API_TOKEN` unless `ALLOW_INSECURE_LAN=1`. Set `API_TOKEN` or use an authenticating proxy before exposing either port.
+8. **HTTPS webhooks.** `SYNC_WEBHOOK_URL` must be HTTPS. Redirects are not followed.
 
 ## 8. Checklist before finishing
 

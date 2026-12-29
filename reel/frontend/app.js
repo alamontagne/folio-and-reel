@@ -562,11 +562,13 @@
   function closePlayer() {
     persistPosition(true);
     video.pause();
+    video.removeAttribute("src");
+    video.load();
     state.playerOpen = false;
     setHud(false);
     hideEndCard();
     saveSession();
-    refresh();
+    renderQueue();
   }
 
   video.addEventListener("seeked", function () {
@@ -636,12 +638,13 @@
     if (tries > 40) return;
     plexPolls[id] = setTimeout(function () {
       api.plexState(id).then(function (st) {
-        return refresh().then(function () {
-          updatePlexUI();
-          if (st === "saved") toast("Saved to Plex · X Videos");
-          else if (st === "failed") toast("Plex save failed. Tap Save to Plex to retry.");
-          else pollPlex(id, tries + 1);
-        });
+        var v = byId(id);
+        if (v && st) v.plex_status = st;
+        updatePlexUI();
+        renderQueue();
+        if (st === "saved") toast("Saved to Plex · X Videos");
+        else if (st === "failed") toast("Plex save failed. Tap Save to Plex to retry.");
+        else pollPlex(id, tries + 1);
       });
     }, 1500);
   }
@@ -712,7 +715,7 @@
     scrubbing = false;
     timeline.classList.remove("is-scrubbing");
     persistPosition(true);
-    refresh();
+    renderQueue();
     bumpHud();
   }
   timeline.addEventListener("pointerup", endScrub);

@@ -14,6 +14,7 @@ data/
 # Local configuration and secrets (environment files, secret files)
 .env
 .env.*
+!.env.example
 *.secret
 secrets/
 

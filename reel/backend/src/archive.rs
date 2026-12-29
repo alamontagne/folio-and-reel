@@ -76,6 +76,28 @@ pub fn is_x_media_url(u: &url::Url) -> bool {
         && u.host_str().is_some_and(|h| h.ends_with(".twimg.com"))
 }
 
+/// yt-dlp fallback may only be pointed at an X status URL.
+pub fn is_x_status_url(raw: &str) -> bool {
+    let Ok(u) = url::Url::parse(raw) else {
+        return false;
+    };
+    if u.scheme() != "https" || u.port().is_some() {
+        return false;
+    }
+    matches!(
+        u.host_str(),
+        Some("x.com" | "www.x.com" | "twitter.com" | "www.twitter.com" | "mobile.twitter.com")
+    )
+}
+
+fn archive_max_bytes() -> u64 {
+    std::env::var("ARCHIVE_MAX_BYTES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(8 * 1024 * 1024 * 1024)
+}
+
 /// Deletes the .part file on every exit path, including when the job future is dropped by the
 /// 2 h timeout or by shutdown. After a successful rename there is nothing left to delete.
 struct PartFile(PathBuf);
@@ -137,6 +159,10 @@ impl HttpArchiver {
             return Err("origin did not return a video".to_string());
         }
         let expected = resp.content_length();
+        let max_bytes = archive_max_bytes();
+        if expected.is_some_and(|n| n > max_bytes) {
+            return Err(format!("download exceeds ARCHIVE_MAX_BYTES ({max_bytes})"));
+        }
         let part = PartFile(part_path(&job.dest_path));
         let mut f = tokio::fs::File::create(&part.0)
             .await
@@ -151,6 +177,9 @@ impl HttpArchiver {
                 .await
                 .map_err(|e| format!("write part chunk: {e}"))?;
             total += chunk.len() as u64;
+            if total > max_bytes {
+                return Err(format!("download exceeds ARCHIVE_MAX_BYTES ({max_bytes})"));
+            }
         }
         if total == 0 || expected.is_some_and(|n| n != total) {
             return Err(format!("incomplete download: {total} bytes, expected {expected:?}"));
@@ -197,6 +226,9 @@ impl Archiver for YtDlpArchiver {
         let bin = self.bin.clone();
         let cookies = self.cookies_file.clone();
         Box::pin(async move {
+            if !is_x_status_url(&job.source_url) {
+                return Err("source_url is not an https x.com/twitter.com status URL".to_string());
+            }
             let part = PartFile(part_path(&job.dest_path));
             let mut cmd = Command::new(&bin);
             // Without this the child outlives the 2 h timeout and shutdown, and keeps writing to
@@ -231,6 +263,10 @@ impl Archiver for YtDlpArchiver {
             tokio::fs::rename(&part.0, &job.dest_path)
                 .await
                 .map_err(|e| format!("rename part: {e}"))?;
+            if meta.len() > archive_max_bytes() {
+                let _ = tokio::fs::remove_file(&job.dest_path).await;
+                return Err("yt-dlp output exceeds ARCHIVE_MAX_BYTES".to_string());
+            }
             Ok(meta.len() as i64)
         })
     }

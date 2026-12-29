@@ -24,7 +24,7 @@ Folio and Reel are sibling apps with the same shape: a Rust HTTP server, a SQLit
 
 ## Backend
 
-- **HTTP:** `axum` on `hyper`, HTTP/1.1, with header read timeouts, a connection cap, and bounded graceful shutdown.
+- **HTTP:** `axum` on `hyper`, HTTP/1.1, with header read timeouts, a connection cap, and bounded graceful shutdown. The binary binds to `127.0.0.1` by default. Docker Compose sets `BIND=0.0.0.0` so published ports work.
 - **Storage:** `rusqlite` with bundled SQLite in WAL mode. One file per app under `/data`.
 - **Outbound TLS:** `rustls`, used for the X API and webhooks.
 - **Providers:**
@@ -67,4 +67,4 @@ Details and configuration: [SYNC_MODES.md](SYNC_MODES.md). HTTP details: [Folio 
 
 ## Containers
 
-Each Dockerfile is a multi-stage build: compile with Rust, then copy the binary, frontend, and sample seed into an Ubuntu runtime image. The process runs as an unprivileged user. `/data` is the only writable state.
+Each Dockerfile is a multi-stage build: compile with Rust, then copy the binary, frontend, and sample seed into an Ubuntu runtime image. The process runs as an unprivileged user. `/app` is root-owned and read-only at runtime; `/data` is the writable state. Compose also drops capabilities, enables `no-new-privileges`, and mounts a `/tmp` tmpfs.

@@ -126,7 +126,9 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Privacy and security
 
-By default the API has no authentication, which is fine on localhost or a trusted home network. Before exposing either app, set `API_TOKEN`, put it behind a reverse proxy with authentication or mTLS, or both. Keep tokens in a local untracked file or a secret store.
+The binaries bind to `127.0.0.1` by default. A non-loopback bind requires `API_TOKEN` unless `ALLOW_INSECURE_LAN=1`. The published Compose files keep `BIND=0.0.0.0` inside the container, publish the ports on loopback, and set `ALLOW_INSECURE_LAN=1` so `docker compose up` still works on localhost without a token.
+
+Before exposing either app beyond localhost, set `API_TOKEN`, remove `ALLOW_INSECURE_LAN`, put the app behind a reverse proxy with authentication or mTLS, or do both. Keep tokens in a local untracked `.env` file or a secret store. Cross-origin browser reads are denied unless the request is same-origin or listed in `TRUSTED_ORIGINS`. `SYNC_WEBHOOK_URL` must be HTTPS.
 
 The sample seeds are invented. They contain no real bookmarks.
 

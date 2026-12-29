@@ -310,7 +310,17 @@
       current.scroll_progress = payload.scroll_progress;
     }
     if (r >= AUTO_DONE && current.status !== "done") completeArticle(id, "finished");
-    else renderQueue();
+    else updateQueueRow(id);
+  }
+
+  function updateQueueRow(id) {
+    var a = byId(id);
+    var row = a && document.querySelector('#queueList [data-id="' + id + '"]');
+    if (!a || !row) { renderQueue(); return; }
+    var fill = row.querySelector(".row-fill");
+    if (fill) fill.style.transform = "scaleX(" + (a.status === "done" ? 1 : (a.scroll_progress || 0)).toFixed(3) + ")";
+    row.classList.toggle("is-done", a.status === "done");
+    row.classList.toggle("is-current", a.id === state.openId && state.readerOpen);
   }
 
   readerScroll.addEventListener("scroll", function () {
@@ -580,6 +590,9 @@
   /* ------------------------------------------------------------ Sync */
   var syncing = false;
   function finishReload(before, res, manual) {
+    if (res && !res.mode && (res.added || 0) === 0 && (res.updated || 0) === 0 && (res.removed_from_folder || 0) === 0 && !manual) {
+      return Promise.resolve(0);
+    }
     return reloadArticles().then(function () {
       var fresh = state.articles.filter(function (a) { return !before[a.id]; });
       state.newIds = {};

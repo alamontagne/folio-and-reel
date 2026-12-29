@@ -1,11 +1,11 @@
 /* To-read PWA service worker — app-shell cache, network-first for API. */
-const VERSION = "folio-v5-focus";
+const VERSION = "folio-v6-focus";
 const SHELL = [
   "./",
   "./index.html",
-  "./app.css?v=v5",
-  "./api.js?v=v5",
-  "./app.js?v=v5",
+  "./app.css?v=v6",
+  "./api.js?v=v6",
+  "./app.js?v=v6",
   "./manifest.webmanifest",
   "./assets/icon.svg",
   "./assets/icon-192.png",
@@ -20,7 +20,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== VERSION + "-fonts").map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -53,21 +53,26 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // App shell: network-first, fall back to cache when offline.
+  // Versioned shell assets: stale-while-revalidate. HTML stays network-first.
+  const versioned = url.searchParams.get("v");
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put(req, copy));
-        }
-        return res;
-      })
-      .catch(async () => {
-        const hit = await caches.match(req, { ignoreSearch: true });
-        if (hit) return hit;
-        if (req.mode === "navigate") return caches.match("./index.html");
-        return Response.error();
-      })
+    caches.open(VERSION).then(async (cache) => {
+      const cached = await cache.match(req);
+      const fetching = fetch(req)
+        .then((res) => {
+          if (res.ok) cache.put(req, res.clone());
+          return res;
+        })
+        .catch(() => null);
+      if (versioned && cached) {
+        fetching.catch(() => {});
+        return cached;
+      }
+      const fresh = await fetching;
+      if (fresh) return fresh;
+      if (cached) return cached;
+      if (req.mode === "navigate") return caches.match("./index.html");
+      return Response.error();
+    })
   );
 });

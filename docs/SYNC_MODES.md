@@ -65,7 +65,7 @@ Configure:
 
 | Variable | Meaning |
 | --- | --- |
-| `SYNC_WEBHOOK_URL` | Automation endpoint that receives the sync request |
+| `SYNC_WEBHOOK_URL` | Automation endpoint that receives the sync request. Must be HTTPS, except loopback or `ALLOW_INSECURE_WEBHOOK=1` |
 | `SYNC_WEBHOOK_SECRET` | Shared secret used to sign the webhook |
 | `SYNC_PUSH_TOKEN` | Bearer token the automation uses to push the seed |
 
@@ -95,3 +95,4 @@ Behaviour notes:
 - Repeated Sync taps within 20 seconds do not send a second webhook.
 - Folio's refresh when the app opens uses `POST /api/sync?local=1`, which never fires the webhook. Reel does not sync when opened.
 - If the webhook secret is missing while a webhook URL is set, Sync returns an error instead of sending an unsigned request.
+- Webhook requests do not follow redirects.

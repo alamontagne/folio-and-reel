@@ -152,6 +152,7 @@ impl AppState {
             webhook_last: std::sync::Mutex::new(None),
             webhook_client: reqwest::Client::builder()
                 .timeout(WEBHOOK_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),
             seed_write_mu: AsyncMutex::new(()),
@@ -250,12 +251,39 @@ fn is_api_path(p: &str) -> bool {
     p == "/api" || p.starts_with("/api/")
 }
 
-fn apply_cors(resp: &mut Response) {
+fn origin_allowed(origin: &str, headers: &HeaderMap, trusted: &HashSet<String>) -> bool {
+    let origin = origin.trim().trim_end_matches('/');
+    if origin.is_empty() || origin.eq_ignore_ascii_case("null") {
+        return false;
+    }
+    if trusted.contains(&origin.to_ascii_lowercase()) {
+        return true;
+    }
+    let Ok(url) = url::Url::parse(origin) else {
+        return false;
+    };
+    let Some(host_hdr) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let orig_host = match url.port() {
+        Some(p) => format!("{}:{}", url.host_str().unwrap_or(""), p),
+        None => url.host_str().unwrap_or("").to_string(),
+    };
+    orig_host.eq_ignore_ascii_case(host_hdr.trim())
+}
+
+fn apply_cors(resp: &mut Response, headers: &HeaderMap, trusted: &HashSet<String>) {
     let h = resp.headers_mut();
-    h.insert(
-        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        HeaderValue::from_static("*"),
-    );
+    h.insert(header::VARY, HeaderValue::from_static("Origin"));
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return;
+    };
+    if !origin_allowed(origin, headers, trusted) {
+        return;
+    }
+    if let Ok(v) = HeaderValue::from_str(origin.trim()) {
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
+    }
     h.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
         HeaderValue::from_static("GET, POST, PATCH, OPTIONS"),
@@ -264,6 +292,83 @@ fn apply_cors(resp: &mut Response) {
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static("Content-Type, Authorization"),
     );
+}
+
+fn apply_security_headers(resp: &mut Response, no_referrer: bool) {
+    let h = resp.headers_mut();
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static(if no_referrer {
+            "no-referrer"
+        } else {
+            "strict-origin-when-cross-origin"
+        }),
+    );
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: blob:; connect-src 'self'; media-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        ),
+    );
+}
+
+fn compressible(resp: &Response) -> bool {
+    let Some(ct) = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    let ct = ct.to_ascii_lowercase();
+    ct.starts_with("text/")
+        || ct.starts_with("application/json")
+        || ct.starts_with("application/javascript")
+        || ct.starts_with("application/manifest+json")
+        || ct.contains("javascript")
+        || ct.contains("webmanifest")
+}
+
+async fn finish_response(resp: Response, req_headers: &HeaderMap) -> Response {
+    if resp.status() == StatusCode::PARTIAL_CONTENT || resp.headers().contains_key(header::CONTENT_RANGE)
+    {
+        return resp;
+    }
+    let wants_gzip = req_headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().split(',').any(|p| p.trim().starts_with("gzip")));
+    if !wants_gzip || !compressible(&resp) || resp.headers().contains_key(header::CONTENT_ENCODING) {
+        return resp;
+    }
+    let (parts, body) = resp.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else {
+        return Response::from_parts(parts, Body::empty());
+    };
+    if bytes.len() < 256 {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    if std::io::Write::write_all(&mut encoder, &bytes).is_err() {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
+    let Ok(gz) = encoder.finish() else {
+        return Response::from_parts(parts, Body::from(bytes));
+    };
+    let mut out = Response::from_parts(parts, Body::from(gz));
+    out.headers_mut()
+        .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    out.headers_mut().remove(header::CONTENT_LENGTH);
+    out.headers_mut().insert(
+        header::VARY,
+        HeaderValue::from_static("Accept-Encoding, Origin"),
+    );
+    out
 }
 
 fn json_bytes_resp(status: StatusCode, body: Bytes) -> Response {
@@ -337,13 +442,17 @@ async fn read_limited_body(body: Body) -> Result<Bytes, Response> {
 
 async fn dispatch(State(state): State<Arc<AppState>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
-    if is_api_path(&path) {
+    let headers = req.headers().clone();
+    let trusted = state.trusted_origins.clone();
+    let mut resp = if is_api_path(&path) {
         let mut resp = handle_api(state, req, &path).await;
-        apply_cors(&mut resp);
+        apply_cors(&mut resp, &headers, &trusted);
         resp
     } else {
         handle_static(state, req, &path).await
-    }
+    };
+    apply_security_headers(&mut resp, false);
+    finish_response(resp, &headers).await
 }
 
 async fn handle_api(state: Arc<AppState>, req: Request, path: &str) -> Response {
@@ -1071,6 +1180,27 @@ fn content_type_for(path: &Path) -> &'static str {
     }
 }
 
+fn static_etag(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    format!("\"{}\"", hex::encode(&digest[..8]))
+}
+
+fn if_none_match(headers: &HeaderMap, etag: &str) -> bool {
+    headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|p| p.trim() == etag || p.trim() == "*"))
+}
+
+fn not_modified(etag: &str) -> Response {
+    let mut resp = Response::new(Body::empty());
+    *resp.status_mut() = StatusCode::NOT_MODIFIED;
+    if let Ok(v) = HeaderValue::from_str(etag) {
+        resp.headers_mut().insert(header::ETAG, v);
+    }
+    resp
+}
+
 fn has_hidden_component(root: &Path, canon: &Path) -> bool {
     if let Ok(rel) = canon.strip_prefix(root) {
         for comp in rel.components() {
@@ -1121,12 +1251,19 @@ async fn handle_static(state: Arc<AppState>, req: Request, raw_path: &str) -> Re
         if let Ok(canon) = std::fs::canonicalize(&candidate) {
             if canon.starts_with(root) && canon.is_file() && !has_hidden_component(root, &canon) {
                 if let Ok(bytes) = tokio::fs::read(&canon).await {
+                    let etag = static_etag(&bytes);
+                    if if_none_match(req.headers(), &etag) {
+                        return not_modified(&etag);
+                    }
                     let mut resp = Response::new(Body::from(bytes));
                     let h = resp.headers_mut();
                     h.insert(
                         header::CONTENT_TYPE,
                         HeaderValue::from_static(content_type_for(&canon)),
                     );
+                    if let Ok(v) = HeaderValue::from_str(&etag) {
+                        h.insert(header::ETAG, v);
+                    }
                     h.insert(
                         header::X_CONTENT_TYPE_OPTIONS,
                         HeaderValue::from_static("nosniff"),
@@ -1161,12 +1298,19 @@ async fn handle_static(state: Arc<AppState>, req: Request, raw_path: &str) -> Re
     }
     match tokio::fs::read(&canon_idx).await {
         Ok(bytes) => {
+            let etag = static_etag(&bytes);
+            if if_none_match(req.headers(), &etag) {
+                return not_modified(&etag);
+            }
             let mut resp = Response::new(Body::from(bytes));
             let h = resp.headers_mut();
             h.insert(
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("text/html; charset=utf-8"),
             );
+            if let Ok(v) = HeaderValue::from_str(&etag) {
+                h.insert(header::ETAG, v);
+            }
             h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
             h.insert(
                 header::X_CONTENT_TYPE_OPTIONS,

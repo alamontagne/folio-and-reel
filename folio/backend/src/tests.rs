@@ -943,3 +943,103 @@ async fn test_sync_webhook_failure_returns_502_and_no_webhook_means_local() {
     assert!(r.get("mode").is_none());
     assert_eq!(r["ok"], true);
 }
+
+#[tokio::test]
+async fn test_cors_headers_empty_seed_and_etag() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("index.html"), "<html>folio shell asset body padding for gzip threshold ....................</html>").unwrap();
+    let (app, _, _) = make_app(
+        ":memory:",
+        Some(dir.path().to_path_buf()),
+        None,
+        vec![],
+        vec![],
+    )
+    .await;
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/health")
+                .header("Origin", "https://evil.example")
+                .header("Host", "localhost:8789")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(resp.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+    assert_eq!(
+        resp.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+        "nosniff"
+    );
+    assert_eq!(resp.headers().get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
+    assert!(resp.headers().get(header::CONTENT_SECURITY_POLICY).is_some());
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/health")
+                .header("Origin", "http://localhost:8789")
+                .header("Host", "localhost:8789")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+        "http://localhost:8789"
+    );
+
+    let live = dir.path().join("live.json");
+    let (app_seed, _) = build_app_with(
+        &dir,
+        SyncConfig {
+            push_token: "push-token-123".into(),
+            live_seed_path: live,
+            ..Default::default()
+        },
+    )
+    .await;
+    let (st, _) = req_json(
+        &app_seed,
+        Method::POST,
+        "/api/sync/seed",
+        Some("{}"),
+        &[("Authorization", "Bearer push-token-123")],
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = req_json(
+        &app_seed,
+        Method::POST,
+        "/api/sync/seed",
+        Some(r#"{"items":[]}"#),
+        &[("Authorization", "Bearer push-token-123")],
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let first = app
+        .clone()
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    let etag = first.headers().get(header::ETAG).unwrap().clone();
+    let second = app
+        .oneshot(
+            Request::builder()
+                .uri("/")
+                .header(header::IF_NONE_MATCH, etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.status(), StatusCode::NOT_MODIFIED);
+}

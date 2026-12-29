@@ -1,6 +1,7 @@
 # Folio + Reel. From the repo root: docker compose up -d
 # Folio: http://localhost:8789    Reel: http://localhost:8790
 # Both start with the bundled synthetic sample seeds. No API keys needed.
+# Host ports are published on loopback. Inside Docker, BIND stays 0.0.0.0.
 
 services:
   folio:
@@ -11,12 +12,22 @@ services:
     restart: unless-stopped
     stop_grace_period: 45s
     ports:
-      - "8789:8789"
+      - "127.0.0.1:8789:8789"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - folio-data:/data
     environment:
       PORT: "8789"
       BIND: "0.0.0.0"
+      # Docker bind is non-loopback. Keep this while the host publish address is loopback
+      # and no API_TOKEN is set. Remove it and set API_TOKEN before exposing the port.
+      ALLOW_INSECURE_LAN: "1"
       DB_PATH: "/data/folio.sqlite"
       STATIC_DIR: "/app/frontend"
       SYNC_PROVIDER: "fixture"
@@ -28,6 +39,7 @@ services:
       # Optional sync settings. Put real values in a local, untracked env file or your secret store.
       # API_TOKEN: ""
       # ALLOWED_HOSTS: "folio.your-domain.example.com"
+      # TRUSTED_ORIGINS: ""
       # SYNC_WEBHOOK_URL: ""
       # SYNC_WEBHOOK_SECRET: ""
       # SYNC_PUSH_TOKEN: ""
@@ -47,12 +59,22 @@ services:
     restart: unless-stopped
     stop_grace_period: 45s
     ports:
-      - "8790:8790"
+      - "127.0.0.1:8790:8790"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - reel-data:/data
     environment:
       PORT: "8790"
       BIND: "0.0.0.0"
+      # Docker bind is non-loopback. Keep this while the host publish address is loopback
+      # and no API_TOKEN is set. Remove it and set API_TOKEN before exposing the port.
+      ALLOW_INSECURE_LAN: "1"
       DB_PATH: "/data/reel.sqlite"
       STATIC_DIR: "/app/frontend"
       SYNC_PROVIDER: "fixture"
@@ -63,6 +85,8 @@ services:
       PLEX_ARCHIVER: "off"
       # Optional sync settings.
       # API_TOKEN: ""
+      # ALLOWED_HOSTS: "reel.your-domain.example.com"
+      # TRUSTED_ORIGINS: ""
       # SYNC_WEBHOOK_URL: ""
       # SYNC_WEBHOOK_SECRET: ""
       # SYNC_PUSH_TOKEN: ""
@@ -75,6 +99,7 @@ services:
       # X_CLIENT_SECRET: ""
       # PLEX_ARCHIVER: "direct"
       # PLEX_X_VIDEOS_DIR: "/plex/X Videos"
+      # ARCHIVE_MAX_BYTES: "8589934592"
 
 volumes:
   folio-data:

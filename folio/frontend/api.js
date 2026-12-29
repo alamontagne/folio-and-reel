@@ -328,8 +328,30 @@
   function saveStore(s) {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); } catch (e) {}
   }
+  var PROGRESS_KEY = STORE_KEY + ".progress";
+  function loadProgress() {
+    try { return JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null"); } catch (e) { return null; }
+  }
+  var progressTimer = 0;
+  function saveProgressStore(immediate) {
+    function write() {
+      progressTimer = 0;
+      try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(store.progress)); } catch (e) {}
+    }
+    if (immediate) {
+      if (progressTimer) { clearTimeout(progressTimer); progressTimer = 0; }
+      write();
+      return;
+    }
+    if (progressTimer) return;
+    progressTimer = setTimeout(write, 1000);
+  }
   var store = loadStore() || {};
   store.progress = store.progress || {};
+  var savedProgress = loadProgress();
+  if (savedProgress && typeof savedProgress === "object") {
+    store.progress = Object.assign({}, store.progress, savedProgress);
+  }
   store.syncedBatches = store.syncedBatches || [];
   store.lastSyncAt = store.lastSyncAt || null;
   store.liveCache = store.liveCache || {};
@@ -398,7 +420,7 @@
   function recordLocal(id, patch) {
     var prev = store.progress[id] || {};
     store.progress[id] = Object.assign({}, prev, patch, { updated_at: new Date().toISOString() });
-    saveStore(store);
+    saveProgressStore(!!(patch && (patch.status === "done" || patch.status === "reading" || patch.completed_at)));
     return store.progress[id];
   }
 
@@ -410,6 +432,15 @@
     if (opts.body) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.body); }
     return fetch(base + path, init).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) {
+        if (r.status === 401) {
+          try {
+            var entered = window.prompt("Folio API token");
+            if (entered) {
+              localStorage.setItem("folio_api_token", entered.trim());
+              return request(path, opts);
+            }
+          } catch (e) {}
+        }
         if (!r.ok) { var err = new Error((j && j.error && j.error.message) || ("HTTP " + r.status)); err.status = r.status; throw err; }
         return j;
       });

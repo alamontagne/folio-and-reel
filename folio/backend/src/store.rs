@@ -283,7 +283,7 @@ impl MemIndex {
             all: total,
         };
 
-        let default_slice = &self.entries[..total.min(100)];
+        let default_slice = &self.entries[..total.min(500)];
         let mut buf = String::with_capacity(256 + default_slice.len() * 512);
         buf.push_str(r#"{"items":["#);
         for (idx, e) in default_slice.iter().enumerate() {
@@ -295,7 +295,7 @@ impl MemIndex {
         buf.push_str(r#"],"total":"#);
         buf.push_str(&total.to_string());
         buf.push_str(
-            r#","limit":100,"offset":0,"sort":"published_at","order":"desc","status":"all","counts":{"unread":"#,
+            r#","limit":500,"offset":0,"sort":"published_at","order":"desc","status":"all","counts":{"unread":"#,
         );
         buf.push_str(&unread.to_string());
         buf.push_str(r#","reading":"#);
@@ -671,7 +671,7 @@ impl Store {
         if (q.status.is_empty() || q.status == "all")
             && q.sort == "published_at"
             && q.order == "desc"
-            && q.limit == 100
+            && q.limit == 500
             && q.offset == 0
             && q.content_type.is_empty()
             && q.q.is_empty()

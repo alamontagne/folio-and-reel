@@ -50,6 +50,14 @@ impl FixtureProvider {
 
 /// Parse and validate a seed document (same schema the fixture provider reads).
 pub fn validate_seed(bytes: &[u8]) -> Result<usize, String> {
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|e| format!("parse seed: {e}"))?;
+    let Some(items) = value.get("items").and_then(|v| v.as_array()) else {
+        return Err("seed must include an items array".to_string());
+    };
+    if items.is_empty() {
+        return Err("seed items array is empty".to_string());
+    }
     let ff: FixtureFile = serde_json::from_slice(bytes).map_err(|e| format!("parse seed: {e}"))?;
     Ok(ff.items.len())
 }

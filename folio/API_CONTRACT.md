@@ -6,10 +6,12 @@ HTTP API served by the Folio backend (`folio/backend`, Rust + SQLite) and used b
 - Content type: `application/json; charset=utf-8` for every `/api` response
 - Timestamps: RFC 3339 UTC strings, e.g. `2026-12-23T15:46:07Z`
 - IDs: the X post ID as a string (e.g. `"1900000000000000101"`). Stable across syncs.
-- CORS: `Access-Control-Allow-Origin: *`; methods `GET, POST, PATCH, OPTIONS`; headers `Content-Type, Authorization`.
-  `OPTIONS` returns `204`.
-- Optional auth: if the server is started with `API_TOKEN`, every `/api/*` request except
-  `GET /api/health` and `OPTIONS` must send `Authorization: Bearer <token>`. Off by default.
+- CORS: `Access-Control-Allow-Origin` is echoed only for the same origin or an origin listed in
+  `TRUSTED_ORIGINS`. Cross-origin browser reads are not allowed by default. Methods
+  `GET, POST, PATCH, OPTIONS`; headers `Content-Type, Authorization`. `OPTIONS` returns `204`.
+- Auth: `API_TOKEN` is required when `BIND` is not loopback, unless `ALLOW_INSECURE_LAN=1`.
+  When a token is set, every `/api/*` request except `GET /api/health`, `POST /api/sync/seed`,
+  and `OPTIONS` must send `Authorization: Bearer <token>`.
 - Errors: non-2xx responses are `{"error": {"code": "<snake_case>", "message": "<human text>"}}`.
   Codes: `not_found` (404), `bad_request` (400), `unauthorized` (401), `method_not_allowed` (405),
   `sync_failed` (502), `internal` (500).
@@ -239,14 +241,17 @@ so the PWA and API can share one origin on one host. `/api/*` always takes prece
 | Var | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `8789` | listen port |
-| `BIND` | `0.0.0.0` | listen address |
+| `BIND` | `127.0.0.1` | listen address |
 | `DB_PATH` | `./data/folio.sqlite` | SQLite file (`:memory:` allowed) |
 | `SYNC_PROVIDER` | `fixture` | `fixture` or `xapi` |
 | `FIXTURE_PATH` | `./fixtures/to-read.fixture.json` | fixture file |
 | `SEED_ON_START` | `1` | run one sync at startup when the DB is empty |
 | `SUMMARY_MIN_WORDS` | `600` | summary popup threshold |
 | `STATIC_DIR` | unset | optional PWA directory |
-| `API_TOKEN` | unset | optional bearer token |
+| `API_TOKEN` | unset | required for a non-loopback bind unless `ALLOW_INSECURE_LAN=1` |
+| `ALLOW_INSECURE_LAN` | unset | allow an unauthenticated non-loopback bind |
+| `TRUSTED_ORIGINS` | unset | extra CORS origins |
+| `ALLOWED_HOSTS` | unset | extra Host header values |
 | `X_USER_ID` | `<your X user id>` | your numeric X user id (required for `xapi`) |
 | `X_FOLDER_ID` | `1000000000000000001` | "To read" bookmark folder id (required for `xapi`) |
 | `X_ACCESS_TOKEN` | unset | OAuth2 user token for `xapi` provider |

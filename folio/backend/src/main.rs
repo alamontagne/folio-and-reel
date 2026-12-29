@@ -35,6 +35,35 @@ fn live_seed_path(db_path: &str) -> PathBuf {
     }
 }
 
+fn env_flag(key: &str) -> bool {
+    matches!(
+        std::env::var(key).ok().as_deref().map(str::trim),
+        Some("1" | "true" | "TRUE" | "yes" | "YES")
+    )
+}
+
+fn bind_is_loopback(bind: &str) -> bool {
+    matches!(bind, "127.0.0.1" | "::1" | "localhost")
+}
+
+fn require_safe_outbound_url(name: &str, raw: &str) -> Result<(), String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(());
+    }
+    let url = url::Url::parse(raw).map_err(|e| format!("{name} is not a valid URL: {e}"))?;
+    let host = url.host_str().unwrap_or("");
+    let loopback = host == "localhost" || host == "127.0.0.1" || host == "::1";
+    if url.scheme() == "https" || (url.scheme() == "http" && (loopback || env_flag("ALLOW_INSECURE_WEBHOOK")))
+    {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name} must use HTTPS (http is allowed only for loopback or ALLOW_INSECURE_WEBHOOK=1)"
+        ))
+    }
+}
+
 fn env_or(key: &str, default: &str) -> String {
     std::env::var(key)
         .ok()
@@ -96,7 +125,7 @@ async fn main() {
         eprintln!("fatal: invalid PORT");
         std::process::exit(1);
     });
-    let bind = env_or("BIND", "0.0.0.0");
+    let bind = env_or("BIND", "127.0.0.1");
     let db_path = env_or("DB_PATH", "./data/folio.sqlite");
 
     // P1-2 fix: fail closed if API_TOKEN is blank whitespace or non-UTF-8; warn if unset.
@@ -110,7 +139,20 @@ async fn main() {
         }
     };
     if api_token.is_none() {
-        eprintln!("WARNING: no API_TOKEN configured; API is unauthenticated on {bind}:{port}");
+        if bind_is_loopback(&bind) {
+            eprintln!("WARNING: no API_TOKEN configured; API is unauthenticated on loopback {bind}:{port}");
+        } else if env_flag("ALLOW_INSECURE_LAN") {
+            eprintln!("WARNING: ALLOW_INSECURE_LAN=1; API is unauthenticated on {bind}:{port}");
+        } else {
+            eprintln!("fatal: API_TOKEN is required when BIND is not loopback (set ALLOW_INSECURE_LAN=1 only for a trusted LAN)");
+            std::process::exit(1);
+        }
+    }
+    if let Ok(url) = std::env::var("SYNC_WEBHOOK_URL") {
+        if let Err(e) = require_safe_outbound_url("SYNC_WEBHOOK_URL", &url) {
+            eprintln!("fatal: {e}");
+            std::process::exit(1);
+        }
     }
 
     let store = Arc::new(Store::open(&db_path).unwrap_or_else(|e| {
@@ -136,8 +178,13 @@ async fn main() {
             let saver = Arc::new(move |a: &str, r: &str| {
                 store_for_save.save_x_tokens(&origin_for_save, a, r)
             });
+            let x_api_base = env_or("X_API_BASE", "https://api.x.com");
+            if let Err(e) = require_safe_outbound_url("X_API_BASE", &x_api_base) {
+                eprintln!("fatal: {e}");
+                std::process::exit(1);
+            }
             let x = XApiProvider::new(
-                env_or("X_API_BASE", "https://api.x.com"),
+                x_api_base,
                 env_or("X_USER_ID", ""),
                 env_or("X_FOLDER_ID", ""),
                 access,

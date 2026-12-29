@@ -37,6 +37,7 @@ pub struct AppState {
     pub static_root: Option<PathBuf>,
     pub api_token_hash: Option<[u8; 32]>,
     pub trusted_origins: HashSet<String>,
+    pub allowed_hosts: HashSet<String>,
     /// On-demand webhook sync (Sync button -> your automation webhook). Empty URL = local sync.
     pub webhook_url: Option<String>,
     pub webhook_secret: Option<String>,
@@ -118,6 +119,7 @@ impl AppState {
         static_dir: Option<PathBuf>,
         api_token: Option<String>,
         trusted_origins: Vec<String>,
+        allowed_hosts: Vec<String>,
     ) -> Result<Arc<Self>, String> {
         let static_root = match static_dir {
             Some(d) => Some(
@@ -140,8 +142,14 @@ impl AppState {
             .map(|o| o.trim().trim_end_matches('/').to_lowercase())
             .filter(|o| !o.is_empty())
             .collect();
+        let allowed_set: HashSet<String> = allowed_hosts
+            .into_iter()
+            .map(|h| h.trim().trim_matches(['[', ']']).to_ascii_lowercase())
+            .filter(|h| !h.is_empty())
+            .collect();
         let webhook_client = reqwest::Client::builder()
             .timeout(WEBHOOK_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("build webhook http client: {e}"))?;
         Ok(Arc::new(Self {
@@ -151,6 +159,7 @@ impl AppState {
             static_root,
             api_token_hash,
             trusted_origins: trusted_set,
+            allowed_hosts: allowed_set,
             webhook_url: None,
             webhook_secret: None,
             push_token: None,
@@ -169,9 +178,18 @@ impl AppState {
         static_dir: Option<PathBuf>,
         api_token: Option<String>,
         trusted_origins: Vec<String>,
+        allowed_hosts: Vec<String>,
         cfg: SyncConfig,
     ) -> Result<Arc<Self>, String> {
-        let base = Self::new(store, syncer, queue, static_dir, api_token, trusted_origins)?;
+        let base = Self::new(
+            store,
+            syncer,
+            queue,
+            static_dir,
+            api_token,
+            trusted_origins,
+            allowed_hosts,
+        )?;
         let mut st = Arc::try_unwrap(base).map_err(|_| "state already shared".to_string())?;
         let clean = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         st.webhook_url = clean(cfg.webhook_url);
@@ -201,6 +219,20 @@ impl AppState {
         h.update(tok.as_bytes());
         let got: [u8; 32] = h.finalize().into();
         bool::from(got.ct_eq(&want))
+    }
+
+    fn host_allowed(&self, headers: &HeaderMap) -> bool {
+        if self.api_token_hash.is_some() {
+            return true;
+        }
+        let Some(raw) = headers.get(header::HOST) else {
+            return true;
+        };
+        let Ok(auth) = axum::http::uri::Authority::try_from(raw.as_bytes()) else {
+            return false;
+        };
+        let h = auth.host().trim_matches(['[', ']']).to_ascii_lowercase();
+        h == "localhost" || h.parse::<std::net::IpAddr>().is_ok() || self.allowed_hosts.contains(&h)
     }
 
     fn check_cross_origin_write(&self, method: &Method, headers: &HeaderMap) -> bool {
@@ -261,12 +293,39 @@ fn is_api_path(p: &str) -> bool {
     p == "/api" || p.starts_with("/api/")
 }
 
-fn apply_cors(resp: &mut Response) {
+fn origin_allowed(origin: &str, headers: &HeaderMap, trusted: &HashSet<String>) -> bool {
+    let origin = origin.trim().trim_end_matches('/');
+    if origin.is_empty() || origin.eq_ignore_ascii_case("null") {
+        return false;
+    }
+    if trusted.contains(&origin.to_ascii_lowercase()) {
+        return true;
+    }
+    let Ok(url) = url::Url::parse(origin) else {
+        return false;
+    };
+    let Some(host_hdr) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let orig_host = match url.port() {
+        Some(p) => format!("{}:{}", url.host_str().unwrap_or(""), p),
+        None => url.host_str().unwrap_or("").to_string(),
+    };
+    orig_host.eq_ignore_ascii_case(host_hdr.trim())
+}
+
+fn apply_cors(resp: &mut Response, headers: &HeaderMap, trusted: &HashSet<String>) {
     let h = resp.headers_mut();
-    h.insert(
-        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        HeaderValue::from_static("*"),
-    );
+    h.insert(header::VARY, HeaderValue::from_static("Origin"));
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return;
+    };
+    if !origin_allowed(origin, headers, trusted) {
+        return;
+    }
+    if let Ok(v) = HeaderValue::from_str(origin.trim()) {
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
+    }
     h.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
         HeaderValue::from_static("GET, POST, PATCH, OPTIONS"),
@@ -275,6 +334,76 @@ fn apply_cors(resp: &mut Response) {
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static("Content-Type, Authorization"),
     );
+}
+
+fn apply_security_headers(resp: &mut Response) {
+    let h = resp.headers_mut();
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    // video.twimg.com returns 403 when a Referer is sent; keep no-referrer on every response.
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: blob:; media-src 'self' https://video.twimg.com blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        ),
+    );
+}
+
+fn compressible(resp: &Response) -> bool {
+    if resp.status() == StatusCode::PARTIAL_CONTENT || resp.headers().contains_key(header::CONTENT_RANGE)
+    {
+        return false;
+    }
+    let Some(ct) = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    let ct = ct.to_ascii_lowercase();
+    ct.starts_with("text/")
+        || ct.starts_with("application/json")
+        || ct.contains("javascript")
+        || ct.contains("webmanifest")
+}
+
+async fn finish_response(mut resp: Response, req_headers: &HeaderMap, trusted: &HashSet<String>) -> Response {
+    apply_cors(&mut resp, req_headers, trusted);
+    apply_security_headers(&mut resp);
+    let wants_gzip = req_headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().split(',').any(|p| p.trim().starts_with("gzip")));
+    if !wants_gzip || !compressible(&resp) || resp.headers().contains_key(header::CONTENT_ENCODING) {
+        return resp;
+    }
+    let (parts, body) = resp.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else {
+        return Response::from_parts(parts, Body::empty());
+    };
+    if bytes.len() < 256 {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    if std::io::Write::write_all(&mut encoder, &bytes).is_err() {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
+    let Ok(gz) = encoder.finish() else {
+        return Response::from_parts(parts, Body::from(bytes));
+    };
+    let mut out = Response::from_parts(parts, Body::from(gz));
+    out.headers_mut()
+        .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    out.headers_mut().remove(header::CONTENT_LENGTH);
+    out
 }
 
 fn json_bytes_resp(status: StatusCode, body: Bytes) -> Response {
@@ -326,14 +455,23 @@ fn method_not_allowed(allow: &'static str) -> Response {
     resp
 }
 
+const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
+const SEED_BODY_READ_TIMEOUT: Duration = Duration::from_secs(60);
+
 async fn read_limited_body(body: Body) -> Result<Bytes, Response> {
-    axum::body::to_bytes(body, MAX_BODY_BYTES).await.map_err(|_| {
-        err_resp(
+    match tokio::time::timeout(BODY_READ_TIMEOUT, axum::body::to_bytes(body, MAX_BODY_BYTES)).await {
+        Ok(Ok(b)) => Ok(b),
+        Ok(Err(_)) => Err(err_resp(
             StatusCode::BAD_REQUEST,
             "bad_request",
             "request body too large or unreadable",
-        )
-    })
+        )),
+        Err(_) => Err(err_resp(
+            StatusCode::REQUEST_TIMEOUT,
+            "bad_request",
+            "request body read timed out",
+        )),
+    }
 }
 
 fn parse_query(raw: Option<&str>) -> HashMap<String, String> {
@@ -375,39 +513,48 @@ fn valid_id(id: &str) -> bool {
 async fn dispatch(State(state): State<Arc<AppState>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
+    let headers = req.headers().clone();
+    let trusted = state.trusted_origins.clone();
 
     if is_api_path(&path) {
         if method == Method::OPTIONS {
             let mut resp = Response::new(Body::empty());
             *resp.status_mut() = StatusCode::NO_CONTENT;
-            apply_cors(&mut resp);
-            return resp;
+            return finish_response(resp, &headers, &trusted).await;
         }
-        if path != "/api/health" && !state.authorized(req.headers()) {
-            let mut resp = err_resp(
-                StatusCode::UNAUTHORIZED,
-                "unauthorized",
-                "missing or invalid bearer token",
-            );
-            apply_cors(&mut resp);
-            return resp;
+        // Seed push uses SYNC_PUSH_TOKEN only, matching Folio, so operators do not
+        // have to reuse API_TOKEN for the edge helper.
+        if path != "/api/health" && path != "/api/sync/seed" {
+            if !state.host_allowed(req.headers()) {
+                let resp = err_resp(StatusCode::FORBIDDEN, "forbidden", "untrusted host header");
+                return finish_response(resp, &headers, &trusted).await;
+            }
+            if !state.authorized(req.headers()) {
+                let mut resp = err_resp(
+                    StatusCode::UNAUTHORIZED,
+                    "unauthorized",
+                    "missing or invalid bearer token",
+                );
+                resp.headers_mut()
+                    .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+                return finish_response(resp, &headers, &trusted).await;
+            }
         }
         if !state.check_cross_origin_write(&method, req.headers()) {
-            let mut resp = err_resp(
+            let resp = err_resp(
                 StatusCode::FORBIDDEN,
                 "forbidden",
                 "cross-origin write rejected",
             );
-            apply_cors(&mut resp);
-            return resp;
+            return finish_response(resp, &headers, &trusted).await;
         }
 
-        let mut resp = dispatch_api(&state, &path, req).await;
-        apply_cors(&mut resp);
-        return resp;
+        let resp = dispatch_api(&state, &path, req).await;
+        return finish_response(resp, &headers, &trusted).await;
     }
 
-    serve_static(&state, &path, &method, req.headers()).await
+    let resp = serve_static(&state, &path, &method, req.headers()).await;
+    finish_response(resp, &headers, &trusted).await
 }
 
 async fn dispatch_api(state: &Arc<AppState>, path: &str, req: Request) -> Response {
@@ -622,13 +769,25 @@ async fn handle_seed_push(state: &Arc<AppState>, req: Request) -> Response {
             "no persistent seed path configured",
         );
     };
-    let bytes = match axum::body::to_bytes(req.into_body(), MAX_SEED_BYTES).await {
-        Ok(b) => b,
-        Err(_) => {
+    let bytes = match tokio::time::timeout(
+        SEED_BODY_READ_TIMEOUT,
+        axum::body::to_bytes(req.into_body(), MAX_SEED_BYTES),
+    )
+    .await
+    {
+        Ok(Ok(b)) => b,
+        Ok(Err(_)) => {
             return err_resp(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "payload_too_large",
                 "seed body too large (max 16 MiB) or unreadable",
+            );
+        }
+        Err(_) => {
+            return err_resp(
+                StatusCode::REQUEST_TIMEOUT,
+                "bad_request",
+                "request body read timed out",
             );
         }
     };
@@ -1152,6 +1311,19 @@ async fn serve_file_with_range(path: &Path, method: &Method, headers: &HeaderMap
     let if_range_ok = headers
         .get(header::IF_RANGE)
         .is_none_or(|v| v.as_bytes() == etag.as_bytes());
+    if headers.get(header::RANGE).is_none()
+        && headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.split(',').any(|p| p.trim() == etag || p.trim() == "*"))
+    {
+        let mut resp = Response::new(Body::empty());
+        *resp.status_mut() = StatusCode::NOT_MODIFIED;
+        if let Ok(v) = HeaderValue::from_str(&etag) {
+            resp.headers_mut().insert(header::ETAG, v);
+        }
+        return resp;
+    }
     let range = match headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
         Some(r) if *method == Method::GET && if_range_ok => parse_byte_range(r, total),
         _ => ByteRange::Full,
@@ -1237,7 +1409,12 @@ async fn serve_static(
     let mut candidate = root.clone();
     for comp in Path::new(rel).components() {
         match comp {
-            Component::Normal(seg) => candidate.push(seg),
+            Component::Normal(seg) => {
+                if seg.to_string_lossy().starts_with('.') {
+                    return err_resp(StatusCode::NOT_FOUND, "not_found", "not found");
+                }
+                candidate.push(seg);
+            }
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                 return err_resp(StatusCode::NOT_FOUND, "not_found", "not found");

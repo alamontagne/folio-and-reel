@@ -74,6 +74,7 @@ fn setup(
         static_dir,
         api_token,
         vec![],
+        vec![],
     )
     .unwrap();
     let router = build_router(state);
@@ -703,6 +704,7 @@ fn setup_hook(cfg: crate::server::SyncConfig, seed_path: PathBuf) -> HookEnv {
         None,
         None,
         vec![],
+        vec![],
         cfg,
     )
     .unwrap();
@@ -925,4 +927,96 @@ async fn webhook_failure_returns_502_and_allows_retry() {
     assert_eq!(st, StatusCode::OK, "{r}");
     assert_eq!(r["triggered"], true);
     assert_eq!(log.calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn host_cors_seed_token_and_dotfile_hardening() {
+    let env = setup(true, None, false, vec![]);
+    let (st, _) = req_json(
+        &env.router,
+        Request::builder()
+            .uri("/api/videos")
+            .header("Host", "evil.attacker.com:8790")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, _) = req_json(
+        &env.router,
+        Request::builder()
+            .uri("/api/videos")
+            .header("Host", "192.0.2.10:8790")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let resp = env
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/health")
+                .header("Origin", "https://evil.example")
+                .header("Host", "localhost:8790")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(resp.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+    assert_eq!(
+        resp.headers().get(header::REFERRER_POLICY).unwrap(),
+        "no-referrer"
+    );
+    assert_eq!(
+        resp.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+        "nosniff"
+    );
+
+    let env_static = setup(true, None, false, vec![]);
+    std::fs::write(env_static._tmp.path().join("static/.secret"), "nope").unwrap();
+    let hidden = env_static
+        .router
+        .clone()
+        .oneshot(Request::builder().uri("/.secret").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+
+    let dir = TempDir::new().unwrap();
+    let seed = copy_fixture(&dir, "seed.json");
+    let store = Arc::new(Store::open(&dir.path().join("reel.db").to_string_lossy()).unwrap());
+    let provider: Arc<dyn Provider> = Arc::new(FixtureProvider { path: seed.clone() });
+    let syncer = Arc::new(Syncer::new(Arc::clone(&store), provider));
+    let queue = ArchiveQueue::disabled(Arc::clone(&store));
+    let state = AppState::new_with_sync(
+        store,
+        syncer,
+        queue,
+        None,
+        Some("api-token-aaa".into()),
+        vec![],
+        vec![],
+        crate::server::SyncConfig {
+            push_token: Some("push-token-bbb".into()),
+            seed_path: Some(seed.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let router = build_router(state);
+    let body = std::fs::read(&seed).unwrap();
+    let (st, _) = req_with(&router, Method::POST, "/api/sync/seed", Some("push-token-bbb"), body).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[test]
+fn archive_url_allowlists() {
+    assert!(crate::archive::is_x_status_url("https://x.com/user/status/123"));
+    assert!(!crate::archive::is_x_status_url("https://evil.example/status/123"));
+    assert!(!crate::archive::is_x_status_url("http://x.com/user/status/123"));
 }

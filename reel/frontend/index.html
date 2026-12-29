@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=v5" />
+  <link rel="stylesheet" href="app.css?v=v6" />
   <script>
     // Probe the Folio/Reel API before the page finishes loading so a missing backend
     // never shows up as a failed request in the console. Falls back to SAMPLE DATA.
@@ -96,7 +96,7 @@
     <main class="pane pane-right" id="paneRight">
       <section class="player" id="player" data-testid="player" data-hud="hidden" data-state="idle" aria-label="Cinema player" hidden>
         <div class="stage" id="stage" data-testid="stage">
-          <video id="video" data-testid="video" playsinline webkit-playsinline preload="auto" disablepictureinpicture referrerpolicy="no-referrer"></video>
+          <video id="video" data-testid="video" playsinline webkit-playsinline preload="metadata" disablepictureinpicture referrerpolicy="no-referrer"></video>
 
           <div class="hud" id="hud" data-testid="hud" aria-hidden="true">
             <div class="hud-top">
@@ -214,7 +214,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="api.js?v=v5"></script>
-  <script src="app.js?v=v5"></script>
+  <script src="api.js?v=v6"></script>
+  <script src="app.js?v=v6"></script>
 </body>
 </html>

@@ -16,11 +16,14 @@ use crate::provider::{FixtureProvider, Provider, XApiProvider};
 use crate::server::{AppState, build_router};
 use crate::store::{Store, token_origin};
 use crate::sync::Syncer;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::service::TowerToHyperService;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 
 /// How long open connections may delay a shutdown.
 const DRAIN: Duration = Duration::from_secs(10);
@@ -34,6 +37,48 @@ fn env_or(key: &str, default: &str) -> String {
 
 fn env_opt(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.trim().is_empty())
+}
+
+fn env_flag(key: &str) -> bool {
+    matches!(
+        std::env::var(key).ok().as_deref().map(str::trim),
+        Some("1" | "true" | "TRUE" | "yes" | "YES")
+    )
+}
+
+fn bind_is_loopback(bind: &str) -> bool {
+    matches!(bind, "127.0.0.1" | "::1" | "localhost")
+}
+
+fn parse_api_token() -> Option<String> {
+    match std::env::var("API_TOKEN") {
+        Err(std::env::VarError::NotPresent) => None,
+        Ok(t) if t.is_empty() => None,
+        Ok(t) if !t.trim().is_empty() => Some(t),
+        _ => {
+            eprintln!("fatal: API_TOKEN is set but blank or not valid UTF-8");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn require_safe_outbound_url(name: &str, raw: &str) -> Result<(), String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(());
+    }
+    let url = url::Url::parse(raw).map_err(|e| format!("{name} is not a valid URL: {e}"))?;
+    let host = url.host_str().unwrap_or("");
+    let loopback = host == "localhost" || host == "127.0.0.1" || host == "::1";
+    if url.scheme() == "https"
+        || (url.scheme() == "http" && (loopback || env_flag("ALLOW_INSECURE_WEBHOOK")))
+    {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name} must use HTTPS (http is allowed only for loopback or ALLOW_INSECURE_WEBHOOK=1)"
+        ))
+    }
 }
 
 fn resolve_frontend_dir() -> Option<PathBuf> {
@@ -114,7 +159,7 @@ async fn main() {
         stop_tx.send_replace(true);
     });
     let port = env_or("PORT", "8790");
-    let bind = env_or("BIND", "0.0.0.0");
+    let bind = env_or("BIND", "127.0.0.1");
     let db_path = env_or("DB_PATH", "./data/reel.sqlite");
 
     let store = Arc::new(Store::open(&db_path).unwrap_or_else(|e| {
@@ -140,8 +185,13 @@ async fn main() {
             let saver = Arc::new(move |a: &str, r: &str| {
                 store_for_save.save_x_tokens(&origin_for_save, a, r)
             });
+            let x_api_base = env_or("X_API_BASE", "https://api.x.com");
+            if let Err(e) = require_safe_outbound_url("X_API_BASE", &x_api_base) {
+                eprintln!("fatal: {e}");
+                std::process::exit(1);
+            }
             let x = XApiProvider::new(
-                env_or("X_API_BASE", "https://api.x.com"),
+                x_api_base,
                 env_or("X_USER_ID", ""),
                 env_or("X_FOLDER_ID", ""),
                 env_or("X_FOLDER_NAME", "To watch"),
@@ -203,10 +253,26 @@ async fn main() {
     });
 
     let frontend_dir = resolve_frontend_dir();
-    let api_token = env_opt("API_TOKEN");
+    let api_token = parse_api_token();
+    if api_token.is_none() {
+        if bind_is_loopback(&bind) {
+            eprintln!("WARNING: no API_TOKEN configured; API is unauthenticated on loopback {bind}:{port}");
+        } else if env_flag("ALLOW_INSECURE_LAN") {
+            eprintln!("WARNING: ALLOW_INSECURE_LAN=1; API is unauthenticated on {bind}:{port}");
+        } else {
+            eprintln!("fatal: API_TOKEN is required when BIND is not loopback (set ALLOW_INSECURE_LAN=1 only for a trusted LAN)");
+            std::process::exit(1);
+        }
+    }
     let trusted_origins: Vec<String> = std::env::var("TRUSTED_ORIGINS")
         .unwrap_or_default()
         .split_whitespace()
+        .map(|s| s.to_string())
+        .collect();
+    let allowed_hosts: Vec<String> = std::env::var("ALLOWED_HOSTS")
+        .unwrap_or_default()
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
         .collect();
 
@@ -215,6 +281,12 @@ async fn main() {
     } else {
         env_opt("SEED_PATH").map(PathBuf::from)
     };
+    if let Some(url) = env_opt("SYNC_WEBHOOK_URL") {
+        if let Err(e) = require_safe_outbound_url("SYNC_WEBHOOK_URL", &url) {
+            eprintln!("fatal: {e}");
+            std::process::exit(1);
+        }
+    }
     let sync_cfg = crate::server::SyncConfig {
         webhook_url: env_opt("SYNC_WEBHOOK_URL"),
         webhook_secret: env_opt("SYNC_WEBHOOK_SECRET"),
@@ -229,6 +301,7 @@ async fn main() {
         frontend_dir.clone(),
         api_token,
         trusted_origins,
+        allowed_hosts,
         sync_cfg,
     )
     .unwrap_or_else(|e| {
@@ -272,17 +345,43 @@ async fn main() {
         });
     }
 
-    let server = axum::serve(listener, router).with_graceful_shutdown(stopped(stop_rx.clone()));
-    tokio::select! {
-        r = server.into_future() => {
-            if let Err(e) = r {
-                eprintln!("server error: {e}");
+    let mut http = hyper::server::conn::http1::Builder::new();
+    http.timer(TokioTimer::new())
+        .header_read_timeout(Duration::from_secs(15));
+    let graceful = GracefulShutdown::new();
+    let slots = Arc::new(Semaphore::new(512));
+    let mut stop = std::pin::pin!(stopped(stop_rx.clone()));
+
+    loop {
+        let permit = tokio::select! {
+            p = slots.clone().acquire_owned() => match p {
+                Ok(p) => p,
+                Err(_) => break,
+            },
+            _ = &mut stop => break,
+        };
+        let accepted = tokio::select! {
+            r = listener.accept() => r,
+            _ = &mut stop => break,
+        };
+        let (sock, _) = match accepted {
+            Ok(pair) => pair,
+            Err(_) => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
             }
-        }
-        // axum waits for every open connection, so one stuck client would block exit forever.
-        _ = async { stopped(stop_rx).await; tokio::time::sleep(DRAIN).await } => {
-            eprintln!("drain deadline reached, dropping open connections");
-        }
+        };
+        let svc = TowerToHyperService::new(router.clone());
+        let conn = graceful.watch(http.serve_connection(TokioIo::new(sock), svc));
+        tokio::spawn(async move {
+            let _ = conn.await;
+            drop(permit);
+        });
+    }
+
+    drop(listener);
+    if tokio::time::timeout(DRAIN, graceful.shutdown()).await.is_err() {
+        eprintln!("drain deadline reached, dropping open connections");
     }
     queue.shutdown().await;
     // Let a token exchange that already started reach the database (its HTTP timeout is 30 s).
