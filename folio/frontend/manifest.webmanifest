@@ -7,6 +7,11 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
+  "share_target": {
+    "action": "./share",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  },
   "background_color": "#0D0C0A",
   "theme_color": "#0D0C0A",
   "categories": [

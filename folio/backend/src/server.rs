@@ -81,7 +81,7 @@ fn ct_eq_str(a: &str, b: &str) -> bool {
     // Compare fixed-length digests so differing lengths do not leak via timing.
     let ha = Sha256::digest(a.as_bytes());
     let hb = Sha256::digest(b.as_bytes());
-    bool::from(ha.ct_eq(&hb)) & (a.len() == b.len())
+    bool::from(ha.ct_eq(&hb))
 }
 
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {
@@ -159,23 +159,42 @@ impl AppState {
         }))
     }
 
+    fn token_matches_hash(want: &[u8; 32], tok: &str) -> bool {
+        let mut h = Sha256::new();
+        h.update(tok.as_bytes());
+        let got: [u8; 32] = h.finalize().into();
+        bool::from(got.ct_eq(want))
+    }
+
+    fn cookie_token(headers: &HeaderMap) -> Option<String> {
+        let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+        for part in raw.split(';') {
+            let part = part.trim();
+            if let Some(v) = part.strip_prefix("folio_session=") {
+                if !v.is_empty() {
+                    return Some(v.to_string());
+                }
+            }
+        }
+        None
+    }
+
     fn authorized(&self, headers: &HeaderMap) -> bool {
         let Some(want) = self.api_token_hash else {
             return true;
         };
-        let Some(raw) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
-            return false;
-        };
-        let Some((scheme, tok)) = raw.split_once(' ') else {
-            return false;
-        };
-        if !scheme.eq_ignore_ascii_case("bearer") {
-            return false;
+        if let Some(raw) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+            if let Some((scheme, tok)) = raw.split_once(' ') {
+                if scheme.eq_ignore_ascii_case("bearer") && Self::token_matches_hash(&want, tok.trim())
+                {
+                    return true;
+                }
+            }
         }
-        let mut h = Sha256::new();
-        h.update(tok.as_bytes());
-        let got: [u8; 32] = h.finalize().into();
-        bool::from(got.ct_eq(&want))
+        if let Some(tok) = Self::cookie_token(headers) {
+            return Self::token_matches_hash(&want, &tok);
+        }
+        false
     }
 
     // P1-4 fix: reject unknown Host headers (DNS rebinding) when API_TOKEN is unset.
@@ -312,7 +331,7 @@ fn apply_security_headers(resp: &mut Response, no_referrer: bool) {
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: blob:; connect-src 'self'; media-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
         ),
     );
 }
@@ -462,7 +481,7 @@ async fn handle_api(state: Arc<AppState>, req: Request, path: &str) -> Response 
     }
     // The seed push authenticates with its own SYNC_PUSH_TOKEN and may arrive via the
     // public edge hostname, so it is exempt from the app API_TOKEN / host checks.
-    if path != "/api/health" && path != "/api/sync/seed" {
+    if path != "/api/health" && path != "/api/sync/seed" && path != "/api/session" {
         if !state.host_allowed(req.headers()) {
             return err_resp(StatusCode::FORBIDDEN, "forbidden", "untrusted host header");
         }
@@ -497,7 +516,13 @@ async fn handle_api(state: Arc<AppState>, req: Request, path: &str) -> Response 
             let (parts, body) = req.into_parts();
             handle_sync_seed(&state, &method, &parts.headers, body).await
         }
+        "/api/session" => {
+            let headers = req.headers().clone();
+            handle_session(&state, &method, &headers, req.into_body()).await
+        }
+        "/api/media" => handle_media(&state, &method, req.uri().query()).await,
         "/api/articles" => handle_articles(&state, &method, req.uri().query()),
+        "/api/articles/import" => handle_import(&state, &method, req.into_body()).await,
         "/api/history" => handle_history(&state, &method, req.uri().query()),
         "/api/stats" => handle_stats(&state, &method),
         p if p.starts_with("/api/articles/") => {
@@ -697,7 +722,17 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        }
         std::fs::rename(&tmp, dest)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o600));
+        }
         if let Ok(d) = std::fs::File::open(dir) {
             let _ = d.sync_all();
         }
@@ -759,7 +794,7 @@ async fn handle_sync_seed(
         }
         Err(_) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal", "seed write task failed"),
     }
-    match state.syncer.shared(false).await {
+    match state.syncer.shared(true).await {
         Ok(res) => {
             let mut v = serde_json::to_value(&res).unwrap_or_else(|_| serde_json::json!({}));
             if let Some(o) = v.as_object_mut() {
@@ -955,6 +990,9 @@ async fn handle_article_route(
         return err_resp(StatusCode::NOT_FOUND, "not_found", "no such article route");
     }
     let id = parts[0].to_string();
+    if !valid_id(&id) {
+        return err_resp(StatusCode::NOT_FOUND, "not_found", "article not found");
+    }
     let action = parts.get(1).copied().unwrap_or("");
 
     match action {
@@ -1090,6 +1128,31 @@ async fn handle_article_route(
                 }
             }
         }
+        "queue" => {
+            if *method != Method::PATCH && *method != Method::POST {
+                return method_not_allowed("PATCH");
+            }
+            let bytes = match read_limited_body(body).await {
+                Ok(b) => b,
+                Err(r) => return r,
+            };
+            let patch: crate::models::QueuePatch = match serde_json::from_slice(&bytes) {
+                Ok(p) => p,
+                Err(_) => return err_resp(StatusCode::BAD_REQUEST, "bad_request", "body must be JSON"),
+            };
+            let store = Arc::clone(&state.store);
+            let id_c = id.clone();
+            let res = tokio::task::spawn_blocking(move || store.set_queue(&id_c, patch, Utc::now())).await;
+            match res {
+                Ok(Ok(Some(a))) => json_val_resp(StatusCode::OK, &a),
+                Ok(Ok(None)) => err_resp(StatusCode::NOT_FOUND, "not_found", "article not found"),
+                Ok(Err(e)) => {
+                    eprintln!("queue patch {id}: {e}");
+                    err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error")
+                }
+                Err(_) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error"),
+            }
+        }
         "reopen" => {
             if *method != Method::POST {
                 return method_not_allowed("POST");
@@ -1144,6 +1207,179 @@ fn handle_history(state: &AppState, method: &Method, query: Option<&str>) -> Res
     }
 }
 
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn media_cache_dir() -> PathBuf {
+    std::env::var("MEDIA_CACHE_DIR")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("./data/media-cache"))
+}
+
+fn session_cookie(name: &str, token: &str) -> String {
+    format!("{name}={token}; Path=/; HttpOnly; SameSite=Lax")
+}
+
+async fn handle_session(
+    state: &Arc<AppState>,
+    method: &Method,
+    headers: &HeaderMap,
+    body: Body,
+) -> Response {
+    if *method != Method::POST {
+        return method_not_allowed("POST");
+    }
+    let Some(want) = state.api_token_hash else {
+        return json_val_resp(StatusCode::OK, &serde_json::json!({"ok": true, "auth": "open"}));
+    };
+    let mut token = bearer_token(headers).unwrap_or("").to_string();
+    if token.is_empty() {
+        if let Ok(bytes) = read_limited_body(body).await {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                token = v.get("token").and_then(|t| t.as_str()).unwrap_or("").to_string();
+            }
+        }
+    }
+    if token.is_empty() || !AppState::token_matches_hash(&want, token.trim()) {
+        return err_resp(StatusCode::UNAUTHORIZED, "unauthorized", "missing or invalid bearer token");
+    }
+    let mut resp = json_val_resp(StatusCode::OK, &serde_json::json!({"ok": true}));
+    if let Ok(v) = HeaderValue::from_str(&session_cookie("folio_session", token.trim())) {
+        resp.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    resp
+}
+
+async fn handle_media(state: &Arc<AppState>, method: &Method, query: Option<&str>) -> Response {
+    if !matches!(*method, Method::GET | Method::HEAD) {
+        return method_not_allowed("GET");
+    }
+    let _ = state;
+    let url = query
+        .unwrap_or("")
+        .split('&')
+        .find_map(|p| p.strip_prefix("url=").or_else(|| p.strip_prefix("u=")))
+        .map(|s| urlencoding_decode(s))
+        .unwrap_or_default();
+    if !crate::ssrf::is_ordinary_http_url(&url) {
+        return err_resp(StatusCode::BAD_REQUEST, "bad_request", "url must be http(s)");
+    }
+    let dir = media_cache_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let key = crate::ssrf::media_cache_key(&url);
+    let bin = dir.join(format!("{key}.bin"));
+    let meta = dir.join(format!("{key}.type"));
+    if bin.is_file() {
+        if let Ok(bytes) = tokio::fs::read(&bin).await {
+            let ctype = std::fs::read_to_string(&meta).unwrap_or_else(|_| "image/jpeg".into());
+            return bytes_resp(&ctype, bytes);
+        }
+    }
+    match crate::ssrf::fetch_public(&url, crate::ssrf::MAX_IMAGE_BYTES).await {
+        Ok(fetched) => {
+            if !fetched.content_type.to_ascii_lowercase().starts_with("image/")
+                && !fetched.content_type.to_ascii_lowercase().contains("octet-stream")
+            {
+                return err_resp(StatusCode::BAD_REQUEST, "bad_request", "not an image");
+            }
+            let _ = tokio::fs::write(&bin, &fetched.bytes).await;
+            let _ = tokio::fs::write(&meta, fetched.content_type.as_bytes()).await;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o600));
+            }
+            bytes_resp(&fetched.content_type, fetched.bytes)
+        }
+        Err(e) => err_resp(StatusCode::BAD_GATEWAY, "fetch_failed", &e),
+    }
+}
+
+fn urlencoding_decode(s: &str) -> String {
+    let mut out = Vec::new();
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if b[i] == b'+' { b' ' } else { b[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn bytes_resp(ctype: &str, bytes: Vec<u8>) -> Response {
+    let mut resp = Response::new(Body::from(bytes));
+    *resp.status_mut() = StatusCode::OK;
+    if let Ok(v) = HeaderValue::from_str(ctype) {
+        resp.headers_mut().insert(header::CONTENT_TYPE, v);
+    }
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+    resp
+}
+
+async fn handle_import(state: &Arc<AppState>, method: &Method, body: Body) -> Response {
+    if *method != Method::POST {
+        return method_not_allowed("POST");
+    }
+    let bytes = match read_limited_body(body).await {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    #[derive(Deserialize)]
+    struct ImportBody {
+        url: String,
+    }
+    let req: ImportBody = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return err_resp(StatusCode::BAD_REQUEST, "bad_request", "body must be JSON with url"),
+    };
+    if !crate::ssrf::is_ordinary_http_url(&req.url) {
+        return err_resp(StatusCode::BAD_REQUEST, "bad_request", "url must be http(s)");
+    }
+    let fetched = match crate::ssrf::fetch_public(&req.url, crate::ssrf::MAX_ARTICLE_BYTES).await {
+        Ok(f) => f,
+        Err(e) => return err_resp(StatusCode::BAD_GATEWAY, "fetch_failed", &e),
+    };
+    let html = String::from_utf8_lossy(&fetched.bytes);
+    let extracted = crate::extract::extract_article(&html, &req.url);
+    if extracted.body_text.split_whitespace().count() < 40 {
+        return err_resp(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unreadable",
+            "could not extract a readable article",
+        );
+    }
+    let id = format!("imp_{}", &crate::ssrf::media_cache_key(&fetched.url)[..16]);
+    let blocks_json = serde_json::to_string(&extracted.blocks).unwrap_or_else(|_| "[]".into());
+    let store = Arc::clone(&state.store);
+    let title = extracted.title.clone();
+    let body_text = extracted.body_text.clone();
+    let source = fetched.url.clone();
+    match tokio::task::spawn_blocking(move || {
+        store.insert_imported(&id, &title, &source, &body_text, &blocks_json, Utc::now())
+    })
+    .await
+    {
+        Ok(Ok(article)) => json_val_resp(StatusCode::OK, &article),
+        Ok(Err(e)) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal", &e),
+        Err(_) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, "internal", "import failed"),
+    }
+}
+
 fn handle_stats(state: &AppState, method: &Method) -> Response {
     if *method != Method::GET {
         return method_not_allowed("GET");
@@ -1180,6 +1416,19 @@ fn content_type_for(path: &Path) -> &'static str {
     }
 }
 
+fn has_hidden_component(root: &Path, canon: &Path) -> bool {
+    if let Ok(rel) = canon.strip_prefix(root) {
+        for comp in rel.components() {
+            if let Component::Normal(seg) = comp {
+                if seg.to_string_lossy().starts_with('.') {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 fn static_etag(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     format!("\"{}\"", hex::encode(&digest[..8]))
@@ -1199,19 +1448,6 @@ fn not_modified(etag: &str) -> Response {
         resp.headers_mut().insert(header::ETAG, v);
     }
     resp
-}
-
-fn has_hidden_component(root: &Path, canon: &Path) -> bool {
-    if let Ok(rel) = canon.strip_prefix(root) {
-        for comp in rel.components() {
-            if let Component::Normal(seg) = comp {
-                if seg.to_string_lossy().starts_with('.') {
-                    return true;
-                }
-            }
-        }
-    }
-    false
 }
 
 async fn handle_static(state: Arc<AppState>, req: Request, raw_path: &str) -> Response {

@@ -127,9 +127,18 @@ impl Syncer {
 
         let mut seen = HashSet::new();
         let mut prepared = Vec::with_capacity(snap.items.len());
-        for it in snap.items {
+        for mut it in snap.items {
             if !seen.insert(it.id.clone()) {
                 continue;
+            }
+            it.source_url = crate::ssrf::sanitize_http_url(&it.source_url).unwrap_or_default();
+            it.external_url = it
+                .external_url
+                .as_deref()
+                .and_then(crate::ssrf::sanitize_http_url);
+            it.links.retain(|l| crate::ssrf::is_ordinary_http_url(&l.url));
+            for m in &mut it.media {
+                m.url = m.url.as_deref().and_then(crate::ssrf::sanitize_http_url);
             }
             let blocks = build_blocks(&it.body_text);
             let words = count_words(&it.body_text);

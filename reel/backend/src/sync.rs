@@ -116,10 +116,23 @@ impl Syncer {
 
         let mut seen = HashSet::new();
         let mut prepared = Vec::with_capacity(snap.items.len());
-        for it in snap.items {
+        for mut it in snap.items {
             if !seen.insert(it.id.clone()) {
                 continue;
             }
+            it.source_url = crate::ssrf::sanitize_http_url(&it.source_url).unwrap_or_default();
+            it.video_url = crate::ssrf::sanitize_http_url(&it.video_url).unwrap_or_default();
+            it.thumbnail_url = it
+                .thumbnail_url
+                .as_deref()
+                .and_then(crate::ssrf::sanitize_http_url);
+            it.hls_url = it.hls_url.as_deref().and_then(crate::ssrf::sanitize_http_url);
+            for v in &mut it.variants {
+                if !crate::ssrf::is_ordinary_http_url(&v.url) {
+                    v.url.clear();
+                }
+            }
+            it.variants.retain(|v| !v.url.is_empty());
             let r = *rank.get(&it.id).unwrap_or(&0);
             let bm_at = fmt_time(now_dt - ChronoDuration::seconds(r));
             let variants_json =

@@ -142,11 +142,16 @@
     $('[data-count="watched"]').textContent = String(c.watched);
     $$(".filter").forEach(function (f) { f.setAttribute("aria-selected", f.dataset.filter === state.filter ? "true" : "false"); });
 
+    var q = (state.query || "").trim().toLowerCase();
     var list = state.videos.filter(function (v) {
       if (state.filter === "queue") return v.status !== "watched";
       if (state.filter === "watching") return v.status === "in_progress";
       return v.status === "watched";
     });
+    if (state.duration === "short") list = list.filter(function (v) { return (v.duration_sec || 0) < 120; });
+    if (state.duration === "half") list = list.filter(function (v) { return v.status === "in_progress" && (v.progress || 0) >= 0.4 && (v.progress || 0) < 0.95; });
+    if (state.duration === "plex") list = list.filter(function (v) { return v.plex_status === "saved"; });
+    if (q) list = list.filter(function (v) { return [v.title, v.text, v.author_name, v.author_handle].join(" ").toLowerCase().indexOf(q) !== -1; });
     list = sorted(list);
 
     var html = list.map(function (v) {
@@ -164,7 +169,7 @@
       return '<li class="row' + (watched ? " is-watched" : "") + (v.id === state.openId && state.playerOpen ? " is-current" : "") + (state.newIds[v.id] ? " is-new" : "") + '" data-id="' + esc(v.id) + '">' +
         '<button class="row-btn" type="button" data-open="' + esc(v.id) + '" aria-label="' + esc(v.title) + ', ' + fmt(dur) + '">' +
           '<span class="thumb">' +
-            '<img src="' + esc(v.thumbnail_url || "") + '" width="148" height="83" alt="" loading="lazy" decoding="async" />' +
+            '<img src="' + esc((api.mediaUrl && api.mediaUrl(v.thumbnail_url)) || v.thumbnail_url || "") + '" width="148" height="83" alt="" loading="lazy" decoding="async" onerror="this.style.visibility=\'hidden\'" />' +
             '<span class="thumb-play">' + ICON_PLAY + '</span>' +
             '<span class="thumb-dur mono">' + fmt(dur) + '</span>' +
           '</span>' +
@@ -390,6 +395,7 @@
   function persistPosition(force) {
     var v = currentVideo();
     if (!v || !state.playerOpen) return;
+    if (video.getAttribute("src") && v.video_url && video.getAttribute("src") !== v.video_url && !(state.offlineSrc && video.getAttribute("src") === state.offlineSrc)) return;
     if (pendingSeek != null) return;
     var dur = isFinite(video.duration) && video.duration > 0 ? video.duration : (v.duration_sec || 0);
     var t = video.currentTime || 0;
@@ -450,8 +456,8 @@
       api.markWatched(v.id, "finished").then(function () {
         return refresh();
       }).then(function () {
-        showEndCard();
         updateWatchedUI();
+        if (video.ended) showEndCard();
       });
     } else if (video.ended && v.status === "watched") {
       showEndCard();
@@ -462,8 +468,10 @@
     var pr = video.play();
     if (pr && pr.catch) pr.catch(function (err) {
       // Sound blocked without a user gesture: keep the picture moving muted and offer sound.
-      if (err && err.name === "NotAllowedError" && !video.muted) {
+        if (err && err.name === "NotAllowedError" && !video.muted) {
         video.muted = true;
+        var unmute = $("#unmuteBtn");
+        if (unmute) unmute.hidden = false;
         var p2 = video.play();
         if (p2 && p2.catch) p2.catch(function () { setHud(true); updatePlayUI(); });
         return;
@@ -568,6 +576,7 @@
     setHud(false);
     hideEndCard();
     saveSession();
+    syncScreens();
     renderQueue();
   }
 
@@ -635,7 +644,10 @@
   var plexPolls = {};
   function pollPlex(id, tries) {
     clearTimeout(plexPolls[id]);
-    if (tries > 40) return;
+    if (tries > 120) {
+      toast("Plex save is still running. Open the video again to refresh.");
+      return;
+    }
     plexPolls[id] = setTimeout(function () {
       api.plexState(id).then(function (st) {
         var v = byId(id);
@@ -807,6 +819,9 @@
       if (video.paused) tryPlay(); else video.pause();
       setHud(true);
     }
+    if (e.key === "ArrowRight") { video.currentTime = Math.min(video.duration || 0, (video.currentTime || 0) + 10); persistPosition(true); }
+    if (e.key === "ArrowLeft") { video.currentTime = Math.max(0, (video.currentTime || 0) - 10); persistPosition(true); }
+    if (e.key === "m" || e.key === "M") { video.muted = !video.muted; }
   });
 
   window.addEventListener("pagehide", function () { persistPosition(true); saveSession(); });
@@ -868,7 +883,11 @@
     function poll() {
       return api.syncStatus().then(function (st) {
         var now = st && st.lastSyncedAt;
-        if (now && now !== previous) return showAdded(before, null, "Synced from X");
+        if (now && now !== previous) {
+          api.setLastSyncAt && api.setLastSyncAt(now);
+          renderSyncTime();
+          return showAdded(before, null, "Synced from X");
+        }
         if (Date.now() >= deadline) {
           return refresh().then(function () { toast("Still syncing from X. Pull again in a minute."); });
         }
@@ -965,7 +984,153 @@
       }
     }
     renderAll();
+    api.flushPending && api.flushPending();
+    api.syncStatus && api.syncStatus().then(function (st) {
+      if (st && st.lastSyncedAt) { api.setLastSyncAt(st.lastSyncedAt); renderSyncTime(); }
+    }).catch(function () {});
+  }).catch(function (err) {
+    toast(err && err.cancelled ? "API token required" : "Could not load Reel");
   });
+
+  function bindPlayerExtras() {
+    var speeds = [1, 1.25, 1.5, 1.75, 2];
+    $("#skipBackBtn") && $("#skipBackBtn").addEventListener("click", function (e) { e.stopPropagation(); video.currentTime = Math.max(0, video.currentTime - 10); persistPosition(true); bumpHud(); });
+    $("#skipFwdBtn") && $("#skipFwdBtn").addEventListener("click", function (e) { e.stopPropagation(); video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); persistPosition(true); bumpHud(); });
+    $("#speedBtn") && $("#speedBtn").addEventListener("click", function (e) {
+      e.stopPropagation();
+      var i = speeds.indexOf(video.playbackRate);
+      video.playbackRate = speeds[(i + 1) % speeds.length];
+      $("#speedBtn").textContent = video.playbackRate + "×";
+      bumpHud();
+    });
+    $("#unmuteBtn") && $("#unmuteBtn").addEventListener("click", function (e) {
+      e.stopPropagation();
+      video.muted = false;
+      $("#unmuteBtn").hidden = true;
+      playFromGesture();
+    });
+    $("#pipBtn") && $("#pipBtn").addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (document.pictureInPictureElement) document.exitPictureInPicture();
+      else if (video.requestPictureInPicture) video.requestPictureInPicture().catch(function () {});
+    });
+    if (video.webkitShowPlaybackTargetPicker) {
+      $("#pipBtn").title = "AirPlay";
+    }
+    $("#downloadBtn") && $("#downloadBtn").addEventListener("click", function (e) {
+      e.stopPropagation();
+      var v = currentVideo();
+      if (v) downloadVideo(v);
+    });
+    $("#queueSearchBtn") && $("#queueSearchBtn").addEventListener("click", function () {
+      var row = $("#searchRow");
+      row.hidden = !row.hidden;
+      if (!row.hidden) $("#searchInput").focus();
+    });
+    $("#searchClose") && $("#searchClose").addEventListener("click", function () { $("#searchRow").hidden = true; state.query = ""; renderQueue(); });
+    $("#searchInput") && $("#searchInput").addEventListener("input", function () { state.query = $("#searchInput").value; renderQueue(); });
+    $$("[data-duration]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.duration = b.dataset.duration;
+        $$("[data-duration]").forEach(function (x) { x.setAttribute("aria-selected", x === b ? "true" : "false"); });
+        renderQueue();
+      });
+    });
+  }
+  bindPlayerExtras();
+
+  function showWhy(v) {
+    var panel = $("#whyPanel");
+    if (!panel || !v) return;
+    var quoted = v.quoted_post ? '<p class="quoted-kicker">Quoted post</p><p>' + esc(v.quoted_post.text || "") + "</p>" : "";
+    var href = /^https?:\/\//i.test(v.source_url || "") ? v.source_url : "";
+    panel.hidden = !state.hudVisible;
+    panel.innerHTML = '<p class="quoted-kicker">Why this was saved</p><p>' + esc(v.text || v.title) + "</p>" + quoted +
+      (href ? '<a class="btn btn-quiet" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">Open on X</a>' : "");
+  }
+
+  var origOpen = openVideo;
+  openVideo = function (id, opts) {
+    origOpen(id, opts);
+    var v = byId(id);
+    if (v) {
+      api.get(id).then(function (full) { showWhy(full); }).catch(function () { showWhy(v); });
+      updateMediaSession(v);
+      restoreDownload(v);
+    }
+  };
+
+  function updateMediaSession(v) {
+    if (!navigator.mediaSession) return;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: v.title, artist: v.author_name, artwork: v.thumbnail_url ? [{ src: (api.mediaUrl && api.mediaUrl(v.thumbnail_url)) || v.thumbnail_url }] : [] });
+    navigator.mediaSession.setActionHandler("play", function () { playFromGesture(); });
+    navigator.mediaSession.setActionHandler("pause", function () { video.pause(); });
+    navigator.mediaSession.setActionHandler("seekbackward", function () { video.currentTime = Math.max(0, video.currentTime - 10); });
+    navigator.mediaSession.setActionHandler("seekforward", function () { video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); });
+  }
+
+  function openDownloads() {
+    return new Promise(function (resolve, reject) {
+      var req = indexedDB.open("reel-downloads", 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore("videos"); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+  function downloadVideo(v) {
+    var url = v.video_url;
+    if (v.variants && v.variants.length) {
+      var mp4 = v.variants.filter(function (x) { return (x.content_type || "").indexOf("mp4") !== -1; });
+      mp4.sort(function (a, b) { return (a.bit_rate || 0) - (b.bit_rate || 0); });
+      var pick = mp4.filter(function (x) { return (x.bit_rate || 0) <= 1280000; }).pop() || mp4[0];
+      if (pick && pick.url) url = pick.url;
+    }
+    toast("Downloading for offline…");
+    fetch(url, { referrerPolicy: "no-referrer" }).then(function (r) { return r.blob(); }).then(function (blob) {
+      return openDownloads().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction("videos", "readwrite");
+          tx.objectStore("videos").put({ blob: blob, title: v.title, bytes: blob.size }, v.id);
+          tx.oncomplete = resolve;
+          tx.onerror = function () { reject(tx.error); };
+        });
+      });
+    }).then(function () { toast("Saved for offline"); refreshStorage(); }).catch(function () { toast("Download failed"); });
+  }
+  function restoreDownload(v) {
+    openDownloads().then(function (db) {
+      var tx = db.transaction("videos", "readonly");
+      var req = tx.objectStore("videos").get(v.id);
+      req.onsuccess = function () {
+        if (req.result && req.result.blob) {
+          state.offlineSrc = URL.createObjectURL(req.result.blob);
+          video.setAttribute("src", state.offlineSrc);
+        }
+      };
+    }).catch(function () {});
+  }
+  function refreshStorage() {
+    openDownloads().then(function (db) {
+      var tx = db.transaction("videos", "readonly");
+      var req = tx.objectStore("videos").getAll();
+      req.onsuccess = function () {
+        var items = req.result || [];
+        var bytes = items.reduce(function (n, it) { return n + (it.bytes || 0); }, 0);
+        var bar = $("#storageBar");
+        if (!bar) return;
+        bar.hidden = items.length === 0;
+        bar.innerHTML = '<span>' + items.length + ' offline · ' + Math.round(bytes / 1048576) + ' MB</span><button type="button" class="chip-btn" id="clearDownloads">Remove downloads</button>';
+        var btn = $("#clearDownloads");
+        if (btn) btn.onclick = function () {
+          openDownloads().then(function (db2) {
+            db2.transaction("videos", "readwrite").objectStore("videos").clear();
+            refreshStorage();
+          });
+        };
+      };
+    }).catch(function () {});
+  }
+  refreshStorage();
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });

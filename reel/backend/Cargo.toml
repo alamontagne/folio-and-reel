@@ -8,6 +8,7 @@ rust-version = "1.89"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "matched-path"] }
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+fs2 = "0.4"
 hex = "0.4"
 http = "1"
 regex = "1"

@@ -87,7 +87,8 @@ SELECT a.id, a.title, a.author_name, a.author_handle, a.published_at, a.bookmark
   CASE WHEN p.id IS NULL THEN a.completed_at ELSE p.completed_at END,
   CASE WHEN p.id IS NULL THEN a.last_read_at ELSE p.last_read_at END,
   a.source_url, a.external_url, a.content_type, a.lang, a.body_text,
-  a.blocks_json, a.links_json, a.quoted_json, a.media_json, a.content_hash, a.in_folder
+  a.blocks_json, a.links_json, a.quoted_json, a.media_json, a.content_hash, a.in_folder,
+  COALESCE(p.pinned, 0), COALESCE(p.dismissed, 0), p.snoozed_until
 FROM articles a
 LEFT JOIN article_progress p ON p.id = a.id
 ORDER BY a.published_at DESC, a.folder_rank ASC, a.id DESC
@@ -448,6 +449,13 @@ fn reencode_entry(e: &mut CachedEntry, prev_id: Option<&str>, next_id: Option<&s
     e.detail_json = Bytes::from(detail_bytes);
 }
 
+fn snooze_active(until: &Option<String>) -> bool {
+    let Some(u) = until.as_deref() else {
+        return false;
+    };
+    u > fmt_time(Utc::now()).as_str()
+}
+
 pub struct Store {
     conn: Mutex<Connection>,
     index: RwLock<MemIndex>,
@@ -491,6 +499,13 @@ impl Store {
                     .open(db_p)
                     .map_err(|e| format!("prepare db file mode 0600: {e}"))?;
                 let _ = std::fs::set_permissions(db_p, std::fs::Permissions::from_mode(0o600));
+                for suffix in ["-wal", "-shm"] {
+                    let side = format!("{path}{suffix}");
+                    if Path::new(&side).exists() {
+                        let _ = std::fs::set_permissions(&side, std::fs::Permissions::from_mode(0o600));
+                    }
+                }
+                let _ = std::fs::set_permissions(&lock_path, std::fs::Permissions::from_mode(0o600));
             }
         }
 
@@ -515,6 +530,13 @@ impl Store {
 
         conn.execute_batch(SCHEMA_SQL)
             .map_err(|e| format!("schema: {e}"))?;
+        for sql in [
+            "ALTER TABLE article_progress ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE article_progress ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE article_progress ADD COLUMN snoozed_until TEXT",
+        ] {
+            let _ = conn.execute(sql, []);
+        }
 
         let store = Self {
             conn: Mutex::new(conn),
@@ -523,7 +545,25 @@ impl Store {
             _lock_file: lock_file,
         };
         store.reload_index()?;
+        #[cfg(unix)]
+        if !is_memory {
+            store.restrict_sidecars(path);
+        }
         Ok(store)
+    }
+
+    fn restrict_sidecars(&self, path: &str) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for suffix in ["", "-wal", "-shm"] {
+                let f = format!("{path}{suffix}");
+                if Path::new(&f).exists() {
+                    let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
+                }
+            }
+        }
+        let _ = path;
     }
 
     pub fn reload_index(&self) -> Result<(), String> {
@@ -568,6 +608,9 @@ impl Store {
                 let media_json: String = r.get(28)?;
                 let content_hash: String = r.get(29)?;
                 let in_folder: i64 = r.get(30)?;
+                let pinned: i64 = r.get(31)?;
+                let dismissed: i64 = r.get(32)?;
+                let snoozed_until: Option<String> = r.get(33)?;
 
                 let paragraph_count = blocks_json.matches(r#""type":"#).count();
                 let search_blob = format!(
@@ -602,6 +645,10 @@ impl Store {
                         content_type,
                         preview,
                         in_folder: in_folder == 1,
+                        last_read_at: last_read_at.clone(),
+                        pinned: pinned == 1,
+                        dismissed: dismissed == 1,
+                        snoozed_until,
                     },
                     folder_rank,
                     lang,
@@ -692,6 +739,7 @@ impl Store {
                 let st_ok = match q.status.as_str() {
                     "" | "all" => true,
                     "open" => e.summary.status == "unread" || e.summary.status == "reading",
+                    "hidden" => e.summary.dismissed || snooze_active(&e.summary.snoozed_until),
                     other => e.summary.status == other,
                 };
                 if !st_ok {
@@ -871,6 +919,14 @@ impl Store {
             (pos, snap.entries[pos].summary.clone())
         };
 
+        if let Some(ref incoming) = p.updated_at {
+            if let Some(ref stored) = cur_summary.last_read_at {
+                if stored.as_str() > incoming.as_str() {
+                    return Ok(Some((cur_summary, false)));
+                }
+            }
+        }
+
         let before = cur_summary.scroll_progress;
         let new_prog = p.scroll_progress.unwrap_or(before);
         let new_y = p.scroll_y.unwrap_or(cur_summary.scroll_y);
@@ -926,7 +982,8 @@ impl Store {
         entry.summary.status = new_status;
         entry.summary.completed_reason = new_reason;
         entry.summary.completed_at = new_completed_at;
-        entry.last_read_at = Some(ts);
+        entry.last_read_at = Some(ts.clone());
+        entry.summary.last_read_at = Some(ts);
         let summary_out = entry.summary.clone();
         idx.refresh_entry_at(pos);
 
@@ -1048,6 +1105,101 @@ impl Store {
         let out = entry.summary.clone();
         idx.refresh_entry_at(pos);
         Ok(Some(out))
+    }
+
+    pub fn set_queue(
+        &self,
+        id: &str,
+        patch: crate::models::QueuePatch,
+        now: DateTime<Utc>,
+    ) -> Result<Option<ArticleSummary>, String> {
+        let conn = self.conn.lock().map_err(|_| "db lock poisoned".to_string())?;
+        let (_pos, mut summary, last_read) = {
+            let snap = self
+                .index
+                .read()
+                .map_err(|_| "index lock poisoned".to_string())?;
+            let Some(&pos) = snap.by_id.get(id) else {
+                return Ok(None);
+            };
+            let e = &snap.entries[pos];
+            (pos, e.summary.clone(), e.last_read_at.clone())
+        };
+        if let Some(v) = patch.pinned {
+            summary.pinned = v;
+        }
+        if let Some(v) = patch.dismissed {
+            summary.dismissed = v;
+        }
+        if patch.clear_snooze == Some(true) {
+            summary.snoozed_until = None;
+        } else if let Some(until) = patch.snoozed_until {
+            summary.snoozed_until = if until.trim().is_empty() {
+                None
+            } else {
+                Some(until)
+            };
+        }
+        let ts = fmt_time(now);
+        conn.execute(
+            "INSERT INTO article_progress (id, scroll_progress, scroll_y, paragraph_index, status, completed_reason, completed_at, last_read_at, updated_at, pinned, dismissed, snoozed_until)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(id) DO UPDATE SET pinned = excluded.pinned, dismissed = excluded.dismissed, snoozed_until = excluded.snoozed_until, updated_at = excluded.updated_at",
+            params![
+                id,
+                summary.scroll_progress,
+                summary.scroll_y,
+                summary.paragraph_index,
+                summary.status,
+                summary.completed_reason,
+                summary.completed_at,
+                last_read,
+                ts,
+                if summary.pinned { 1 } else { 0 },
+                if summary.dismissed { 1 } else { 0 },
+                summary.snoozed_until,
+            ],
+        )
+        .map_err(|e| format!("queue patch: {e}"))?;
+        drop(conn);
+        self.reload_index()?;
+        Ok(self.get_summary(id))
+    }
+
+    pub fn get_summary(&self, id: &str) -> Option<ArticleSummary> {
+        let snap = self.index.read().ok()?;
+        let &pos = snap.by_id.get(id)?;
+        Some(snap.entries[pos].summary.clone())
+    }
+
+    pub fn insert_imported(
+        &self,
+        id: &str,
+        title: &str,
+        source_url: &str,
+        body_text: &str,
+        blocks_json: &str,
+        now: DateTime<Utc>,
+    ) -> Result<ArticleSummary, String> {
+        let words = crate::content::count_words(body_text);
+        let rt = crate::models::read_time_min(words);
+        let ts = fmt_time(now);
+        let preview = crate::content::preview(&crate::content::build_blocks(body_text), 200);
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO articles (id, title, author_name, author_handle, published_at, bookmarked_at, bookmarked_at_estimated,
+                   folder_rank, word_count, read_time_min, needs_summary_popup, short_summary, preview, source_url, external_url, content_type, lang,
+                   body_text, blocks_json, links_json, quoted_json, media_json, content_hash, in_folder, created_at, updated_at)
+                 VALUES (?1,?2,'Imported','imported',?3,?3,0,0,?4,?5,0,NULL,?6,?7,?7,'external_link','',?8,?9,'[]',NULL,'[]',?10,1,?3,?3)
+                 ON CONFLICT(id) DO UPDATE SET title=excluded.title, body_text=excluded.body_text, blocks_json=excluded.blocks_json,
+                   word_count=excluded.word_count, read_time_min=excluded.read_time_min, preview=excluded.preview, updated_at=excluded.updated_at",
+                params![id, title, ts, words, rt, preview, source_url, body_text, blocks_json, id],
+            )
+            .map_err(|e| format!("insert imported: {e}"))?;
+            Ok(())
+        })?;
+        self.get_summary(id)
+            .ok_or_else(|| "imported article missing after insert".to_string())
     }
 
     pub fn with_conn<F, T>(&self, f: F) -> Result<T, String>

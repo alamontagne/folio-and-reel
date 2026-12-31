@@ -18,35 +18,9 @@
   <link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="icon" href="assets/icon-512.png" type="image/png" sizes="512x512" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" sizes="180x180" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=v6" />
-  <script>
-    // Probe the Folio/Reel API before the page finishes loading so a missing backend
-    // never shows up as a failed request in the console. Falls back to SAMPLE DATA.
-    (function () {
-      var base = window.X_TO_WATCH_API_BASE;
-      if (base === undefined) {
-        var meta = document.querySelector('meta[name="reel-api-base"]');
-        if (meta && meta.content) base = meta.content;
-      }
-      if (base === null || base === false) { window.__reelProbe = Promise.resolve(null); return; }
-      if (typeof base !== "string" || !base) base = "/api";
-      base = base.replace(/\/+$/, "");
-      var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 2500);
-      window.__reelProbe = fetch(base + "/health", { signal: ctrl ? ctrl.signal : undefined, headers: { Accept: "application/json" } })
-        .then(function (r) {
-          clearTimeout(timer);
-          if (!r.ok) return null;
-          return r.text().then(function (t) {
-            try { var j = JSON.parse(t); return j && j.status === "ok" ? { base: base, health: j } : null; } catch (e) { return null; }
-          });
-        })
-        .catch(function () { clearTimeout(timer); return null; });
-    })();
-  </script>
+  <link rel="stylesheet" href="fonts/fonts.css?v=v7" />
+  <link rel="stylesheet" href="app.css?v=v7" />
+  <script src="probe.js?v=v7"></script>
 </head>
 <body data-layout="single" data-screen="queue" data-right="empty">
   <div class="app" id="app">
@@ -73,14 +47,25 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16"/><path d="m3 16 4 4 4-4"/><path d="M14 6h7"/><path d="M14 11h5"/><path d="M14 16h3"/></svg>
               <span id="sortLabel">Newest</span>
             </button>
+            <button class="sort-btn" id="queueSearchBtn" type="button" aria-label="Search">Search</button>
             </div>
           </div>
         </div>
 
+        <div class="search-row" id="searchRow" hidden>
+          <input class="search-input" id="searchInput" type="search" placeholder="Search videos" autocomplete="off" />
+          <button class="chip-btn" id="searchClose" type="button">Close</button>
+        </div>
         <div class="filters" role="tablist" aria-label="Filter queue">
           <button class="filter" role="tab" data-filter="queue" aria-selected="true" type="button">Queue <span class="mono" data-count="open">0</span></button>
           <button class="filter" role="tab" data-filter="watching" aria-selected="false" type="button">Watching <span class="mono" data-count="watching">0</span></button>
           <button class="filter" role="tab" data-filter="watched" aria-selected="false" type="button">Watched <span class="mono" data-count="watched">0</span></button>
+        </div>
+        <div class="filters filters-extra" id="durationFilters">
+          <button class="filter" data-duration="all" aria-selected="true" type="button">Any length</button>
+          <button class="filter" data-duration="short" aria-selected="false" type="button">Under 2 min</button>
+          <button class="filter" data-duration="half" aria-selected="false" type="button">Half watched</button>
+          <button class="filter" data-duration="plex" aria-selected="false" type="button">In Plex</button>
         </div>
       </header>
 
@@ -96,7 +81,7 @@
     <main class="pane pane-right" id="paneRight">
       <section class="player" id="player" data-testid="player" data-hud="hidden" data-state="idle" aria-label="Cinema player" hidden>
         <div class="stage" id="stage" data-testid="stage">
-          <video id="video" data-testid="video" playsinline webkit-playsinline preload="metadata" disablepictureinpicture referrerpolicy="no-referrer"></video>
+          <video id="video" data-testid="video" playsinline webkit-playsinline preload="metadata" referrerpolicy="no-referrer"></video>
 
           <div class="hud" id="hud" data-testid="hud" aria-hidden="true">
             <div class="hud-top">
@@ -120,6 +105,7 @@
               </div>
 
               <div class="hud-actions">
+                <button class="hud-btn" id="skipBackBtn" type="button" tabindex="-1" aria-label="Back 10 seconds">−10</button>
                 <button class="hud-btn hud-play" id="playBtn" data-testid="hud-play" type="button" tabindex="-1">
                   <svg class="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5v14"/><path d="M15 5v14"/></svg>
                   <svg class="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
@@ -129,6 +115,11 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
                   <span id="watchedLabel">Mark watched</span>
                 </button>
+                <button class="hud-btn" id="skipFwdBtn" type="button" tabindex="-1" aria-label="Forward 10 seconds">+10</button>
+                <button class="hud-btn" id="speedBtn" type="button" tabindex="-1" aria-label="Playback speed">1×</button>
+                <button class="hud-btn" id="unmuteBtn" type="button" tabindex="-1" hidden>Unmute</button>
+                <button class="hud-btn" id="pipBtn" type="button" tabindex="-1">PiP</button>
+                <button class="hud-btn" id="downloadBtn" type="button" tabindex="-1">Download</button>
                 <button class="hud-btn hud-plex" id="plexBtn" data-testid="hud-plex" data-plex="none" type="button" tabindex="-1">
                   <svg class="i-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg>
                   <svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
@@ -160,6 +151,9 @@
           </div>
 
           <div class="resume-pill" id="resumePill" data-testid="resume-pill" role="status" hidden></div>
+
+          <aside class="why-panel" id="whyPanel" hidden></aside>
+          <div class="storage-bar" id="storageBar" hidden></div>
 
           <div class="end-card" id="endCard" data-testid="end-card" hidden>
             <p class="end-kicker mono">Watched</p>
@@ -214,7 +208,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="api.js?v=v6"></script>
-  <script src="app.js?v=v6"></script>
+  <script src="api.js?v=v7"></script>
+  <script src="app.js?v=v7"></script>
 </body>
 </html>

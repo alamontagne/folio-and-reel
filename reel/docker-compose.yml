@@ -28,3 +28,4 @@ services:
       SEED_PATH: "/data/to-watch.live.json"
       SEED_ON_START: "1"
       PLEX_ARCHIVER: "off"
+      MEDIA_CACHE_DIR: "/data/media-cache"

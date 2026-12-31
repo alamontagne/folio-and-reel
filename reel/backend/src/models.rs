@@ -149,6 +149,8 @@ pub struct ProgressPatch {
     pub current_time_sec: Option<f64>,
     pub duration_sec: Option<f64>,
     pub progress: Option<f64>,
+    /// Client clock for last-write-wins merge. Older writes are ignored.
+    pub updated_at: Option<String>,
 }
 
 #[derive(Debug, Clone)]

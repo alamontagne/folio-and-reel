@@ -16,34 +16,9 @@
   <link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="icon" href="assets/icon-512.png" type="image/png" sizes="512x512" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" sizes="180x180" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=v6" />
-  <script>
-    // Probe the Folio/Reel API before the page finishes loading so a missing backend
-    // never shows up as a failed request in the console. Falls back to SAMPLE DATA.
-    (function () {
-      var base = window.X_TO_READ_API_BASE;
-      if (base === undefined) {
-        var meta = document.querySelector('meta[name="folio-api-base"]');
-        if (meta && meta.content) base = meta.content;
-      }
-      if (base === null || base === false) { window.__folioProbe = Promise.resolve(null); return; }
-      if (typeof base !== "string" || !base) base = "/api";
-      base = base.replace(/\/+$/, "");
-      var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 2500);
-      window.__folioProbe = fetch(base + "/health", { signal: ctrl ? ctrl.signal : undefined, headers: { Accept: "application/json" } })
-        .then(function (r) {
-          clearTimeout(timer);
-          var ct = r.headers.get("content-type") || "";
-          if (!r.ok || ct.indexOf("json") === -1) return null;
-          return r.json().then(function (j) { return j && j.status === "ok" ? { base: base, health: j } : null; }).catch(function () { return null; });
-        })
-        .catch(function () { clearTimeout(timer); return null; });
-    })();
-  </script>
+  <link rel="stylesheet" href="fonts/fonts.css?v=v7" />
+  <link rel="stylesheet" href="app.css?v=v7" />
+  <script src="probe.js?v=v7"></script>
 </head>
 <body data-layout="single" data-screen="queue" data-right="empty">
   <div class="app" id="app">
@@ -71,14 +46,20 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16"/><path d="m3 16 4 4 4-4"/><path d="M14 6h7"/><path d="M14 11h5"/><path d="M14 16h3"/></svg>
                 <span id="sortLabel">Newest</span>
               </button>
+              <button class="sort-btn" id="queueSearchBtn" type="button" aria-label="Search">Search</button>
             </div>
           </div>
         </div>
 
+        <div class="search-row" id="searchRow" hidden>
+          <input class="search-input" id="searchInput" type="search" placeholder="Search titles, authors, text" autocomplete="off" />
+          <button class="chip-btn" id="searchClose" type="button">Close</button>
+        </div>
         <div class="filters" role="tablist" aria-label="Filter queue">
           <button class="filter" role="tab" data-filter="queue" aria-selected="true" type="button">Queue <span class="mono" data-count="open">0</span></button>
           <button class="filter" role="tab" data-filter="reading" aria-selected="false" type="button">In progress <span class="mono" data-count="reading">0</span></button>
           <button class="filter" role="tab" data-filter="done" aria-selected="false" type="button">Done <span class="mono" data-count="done">0</span></button>
+          <button class="filter" role="tab" data-filter="hidden" aria-selected="false" type="button">Hidden <span class="mono" data-count="hidden">0</span></button>
         </div>
       </header>
 
@@ -100,6 +81,9 @@
             <button class="icon-btn back-btn" id="backBtn" type="button" aria-label="Back to queue">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
             </button>
+            <button class="icon-btn" id="searchBtn" type="button" aria-label="Search">⌕</button>
+            <button class="icon-btn" id="tocBtn" type="button" aria-label="Contents">☰</button>
+            <button class="icon-btn" id="themeBtn" type="button" aria-label="Theme">◐</button>
             <button class="icon-btn focus-btn" id="focusBtn" type="button" aria-label="Focus mode" aria-pressed="false" title="Focus mode (F)">
               <svg class="i-focus-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M9 4.5v15"/><path d="m16 9.5-2.5 2.5 2.5 2.5"/></svg>
               <svg class="i-focus-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M9 4.5v15"/><path d="m13.5 9.5 2.5 2.5-2.5 2.5"/></svg>
@@ -177,7 +161,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="api.js?v=v6"></script>
-  <script src="app.js?v=v6"></script>
+  <script src="api.js?v=v7"></script>
+  <script src="app.js?v=v7"></script>
 </body>
 </html>

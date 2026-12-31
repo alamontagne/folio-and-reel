@@ -38,6 +38,8 @@ Folio and Reel are sibling apps with the same shape: a Rust HTTP server, a SQLit
 - Computes word count and reading time (238 words per minute).
 - Generates a short extractive summary for items at or above `SUMMARY_MIN_WORDS` (default 600).
 - Stores scroll progress, scroll position, and paragraph index so reading resumes where it stopped.
+- Pin, snooze, and dismiss live in SQLite and survive syncs.
+- Linked-article import and the image cache fetch only ordinary http(s) URLs and refuse private or local addresses.
 
 ### Reel specifics
 
@@ -45,6 +47,7 @@ Folio and Reel are sibling apps with the same shape: a Rust HTTP server, a SQLit
 - Uses a quoted post's video when the bookmarked post has none.
 - Stores playback position and watched state.
 - Optional Plex archiving (`PLEX_ARCHIVER`) can save the best MP4 into a library folder. It is off in the published compose files.
+- Thumbnails can be cached on the server and served from the same origin.
 
 ## Frontend
 
@@ -54,6 +57,8 @@ Both frontends are static PWAs: HTML, CSS, and JavaScript, with a service worker
 - **Reel cinema player** uses a dark stage and a HUD that hides during playback. On iPad and iPhone Safari it enters native fullscreen with `webkitEnterFullscreen`.
 - **Thumb rails** place Sync and navigation on the right edge for one-handed use, with layouts for phones and foldables.
 - **Referrer policy.** `video.twimg.com` rejects requests that include a Referer from another site with HTTP 403. Reel sends no referrer, via `<meta name="referrer" content="no-referrer">` and `referrerpolicy="no-referrer"` on the video element.
+- **Self-hosted fonts.** Type files live under `frontend/fonts/`. The CSP allows scripts and fonts from this origin only.
+- **Folio book mode.** On an unfolded Duo-sized screen the reader uses two columns with the hinge as the spine.
 
 ## Sync paths
 

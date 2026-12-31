@@ -1,6 +1,6 @@
 /* ==========================================================================
    Reel — API adapter
-   Speaks the Folio/Reel REST contract (API_CONTRACT.md v1, base /api) when a
+   Speaks the Reel REST contract (API_CONTRACT.md v1, base /api) when a
    backend answers GET /api/health with status ok; otherwise serves SAMPLE DATA
    from a local mock store. Watch state is always mirrored in localStorage so
    playback positions survive reloads and offline use.
@@ -114,12 +114,20 @@
       if (v[key] !== undefined && v[key] !== null) return v[key];
       return dflt;
     }
-    out.current_time_sec = Number(pick("current_time_sec", 0)) || 0;
-    out.max_time_sec = Math.max(Number(pick("max_time_sec", 0)) || 0, out.current_time_sec);
-    out.progress = Number(pick("progress", 0)) || 0;
-    out.status = pick("status", "unread");
-    out.completed_reason = pick("completed_reason", null);
-    out.completed_at = pick("completed_at", null);
+    var serverTs = Date.parse(v.last_played_at || "") || 0;
+    var localTs = p ? Date.parse(p.updated_at || "") || 0 : 0;
+    var useLocal = p && localTs >= serverTs;
+    function pickMerged(key, dflt) {
+      if (useLocal && p && p[key] !== undefined) return p[key];
+      if (v[key] !== undefined && v[key] !== null) return v[key];
+      return dflt;
+    }
+    out.current_time_sec = Number(pickMerged("current_time_sec", 0)) || 0;
+    out.max_time_sec = Math.max(Number(pickMerged("max_time_sec", 0)) || 0, out.current_time_sec);
+    out.progress = Number(pickMerged("progress", 0)) || 0;
+    out.status = pickMerged("status", "unread");
+    out.completed_reason = pickMerged("completed_reason", null);
+    out.completed_at = pickMerged("completed_at", null);
     out.plex_status = pick("plex_status", "none");
     out.plex_saved_at = pick("plex_saved_at", null);
     if (p && p.duration_sec) out.duration_sec = p.duration_sec;
@@ -137,7 +145,7 @@
   function apiToken() { try { return localStorage.getItem("reel.api-token") || ""; } catch (e) { return ""; } }
   function request(path, opts) {
     opts = opts || {};
-    var init = { method: opts.method || "GET", headers: { Accept: "application/json" } };
+    var init = { method: opts.method || "GET", headers: { Accept: "application/json" }, credentials: "include" };
     if (apiToken()) init.headers.Authorization = "Bearer " + apiToken();
     if (opts.body) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.body); }
     return fetch(base + path, init).then(function (r) {
@@ -146,9 +154,17 @@
           try {
             var entered = window.prompt("Reel API token");
             if (entered) {
-              localStorage.setItem("reel.api-token", entered.trim());
-              return request(path, opts);
+              var tok = entered.trim();
+              try { localStorage.setItem("reel.api-token", tok); } catch (e) {}
+              return fetch(base + "/session", { method: "POST", credentials: "include", headers: { Authorization: "Bearer " + tok, Accept: "application/json" } }).then(function () {
+                try { localStorage.removeItem("reel.api-token"); } catch (e) {}
+                return request(path, opts);
+              });
             }
+            var cancel = new Error("API token required");
+            cancel.status = 401;
+            cancel.cancelled = true;
+            throw cancel;
           } catch (e) {}
         }
         if (!r.ok) { var err = new Error((j && j.error && j.error.message) || ("HTTP " + r.status)); err.status = r.status; throw err; }
@@ -171,6 +187,7 @@
       var probe = window.__reelProbe || Promise.resolve(null);
       return probe.then(function (res) {
         if (res && res.base) { mode = "live"; base = res.base; }
+        else if (store.liveCache && Object.keys(store.liveCache).length) { mode = "live"; base = "/api"; }
         else { mode = "mock"; seedSampleHistory(); }
         return mode;
       });
@@ -273,8 +290,16 @@
       if (mode === "live" && !(opts && opts.localOnly)) {
         return request("/videos/" + encodeURIComponent(id) + "/progress", {
           method: "PATCH",
-          body: { current_time_sec: patch.current_time_sec, duration_sec: dur || undefined, progress: patch.progress }
-        }).catch(function () { return null; });
+          body: { current_time_sec: patch.current_time_sec, duration_sec: dur || undefined, progress: patch.progress, updated_at: store.progress[id].updated_at }
+        }).then(function (j) {
+          if (j && j.last_played_at) recordLocal(id, { updated_at: j.last_played_at });
+          return j;
+        }).catch(function () {
+          store.pending = store.pending || [];
+          store.pending.push({ id: id, body: { current_time_sec: patch.current_time_sec, duration_sec: dur || undefined, progress: patch.progress, updated_at: store.progress[id].updated_at } });
+          saveStore(store);
+          return null;
+        });
       }
       return Promise.resolve(null);
     },
@@ -293,6 +318,7 @@
       if (snapshot) {
         store.progress[id] = snapshot;
         saveStore(store);
+        saveProgressStore(true);
       } else {
         var prev = store.progress[id] || {};
         recordLocal(id, { status: (prev.current_time_sec || 0) > 0 ? "in_progress" : "unread", completed_reason: null, completed_at: null });
@@ -342,6 +368,23 @@
     getSession: function () { return store.session; },
     setSession: function (s) { store.session = s; saveStore(store); },
 
+    flushPending: function () {
+      if (mode !== "live" || !store.pending || !store.pending.length) return Promise.resolve();
+      var jobs = store.pending.splice(0, store.pending.length);
+      saveStore(store);
+      return jobs.reduce(function (p, job) {
+        return p.then(function () {
+          return request("/videos/" + encodeURIComponent(job.id) + "/progress", { method: "PATCH", body: job.body }).catch(function () { store.pending.push(job); });
+        });
+      }, Promise.resolve()).then(function () { saveStore(store); });
+    },
+    mediaUrl: function (url) {
+      if (!url) return "";
+      if (!/^https?:\/\//i.test(url) && url.indexOf("media/") !== 0) return "";
+      if (mode !== "live" || url.indexOf("media/") === 0) return url;
+      return base + "/media?url=" + encodeURIComponent(url);
+    },
+    setLastSyncAt: function (iso) { store.lastSyncAt = iso; saveStore(store); },
     _emit: emit
   };
 

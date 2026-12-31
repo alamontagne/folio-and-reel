@@ -70,6 +70,22 @@ Notes:
 
 ## Endpoints
 
+### POST /api/session
+
+When `API_TOKEN` is set, send the token as Bearer or JSON `{"token":"..."}`. On success the response sets `folio_session` as an HttpOnly cookie. Existing Bearer clients keep working. Seed push still uses `SYNC_PUSH_TOKEN` only.
+
+### GET /api/media?url=
+
+Fetches an ordinary http(s) image, caches it under `MEDIA_CACHE_DIR` (default `./data/media-cache`), and serves it from this origin. Private, loopback, link-local, and LAN addresses are rejected after DNS resolution and again after redirects.
+
+### POST /api/articles/import
+
+Body: `{"url":"https://example.com/essay"}`. Uses the same SSRF-safe fetcher, extracts readable text, and stores the result as an `external_link` article.
+
+### PATCH /api/articles/{id}/queue
+
+Body fields (all optional): `pinned`, `dismissed`, `snoozed_until` (RFC 3339), `clear_snooze`. Hidden items remain listable with `status=hidden`.
+
 ### GET /api/health
 
 ```json
@@ -249,6 +265,7 @@ so the PWA and API can share one origin on one host. `/api/*` always takes prece
 | `SUMMARY_MIN_WORDS` | `600` | summary popup threshold |
 | `STATIC_DIR` | unset | optional PWA directory |
 | `API_TOKEN` | unset | required for a non-loopback bind unless `ALLOW_INSECURE_LAN=1` |
+| `MEDIA_CACHE_DIR` | `./data/media-cache` | directory for cached article images |
 | `ALLOW_INSECURE_LAN` | unset | allow an unauthenticated non-loopback bind |
 | `TRUSTED_ORIGINS` | unset | extra CORS origins |
 | `ALLOWED_HOSTS` | unset | extra Host header values |

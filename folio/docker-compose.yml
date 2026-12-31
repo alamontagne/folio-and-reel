@@ -28,3 +28,4 @@ services:
       LIVE_SEED_PATH: "/data/to-read-live-seed.json"
       SEED_ON_START: "1"
       SUMMARY_MIN_WORDS: "600"
+      MEDIA_CACHE_DIR: "/data/media-cache"

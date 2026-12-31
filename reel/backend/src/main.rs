@@ -2,6 +2,7 @@ mod archive;
 mod models;
 mod provider;
 mod server;
+mod ssrf;
 mod store;
 mod sync;
 

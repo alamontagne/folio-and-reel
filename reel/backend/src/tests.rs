@@ -23,7 +23,7 @@ fn fixture_path() -> PathBuf {
 
 struct TestEnv {
     _tmp: TempDir,
-    sqlite_path: String,
+    db_path: String,
     store: Arc<Store>,
     syncer: Arc<Syncer>,
     queue: Arc<ArchiveQueue>,
@@ -37,8 +37,8 @@ fn setup(
     fail_ids: Vec<String>,
 ) -> TestEnv {
     let tmp = TempDir::new().unwrap();
-    let sqlite_path = tmp.path().join("reel.sqlite").to_string_lossy().to_string();
-    let store = Arc::new(Store::open(&sqlite_path).unwrap());
+    let db_path = tmp.path().join("reel.db").to_string_lossy().to_string();
+    let store = Arc::new(Store::open(&db_path).unwrap());
     let provider: Arc<dyn Provider> = Arc::new(FixtureProvider {
         path: fixture_path(),
     });
@@ -80,7 +80,7 @@ fn setup(
     let router = build_router(state);
     TestEnv {
         _tmp: tmp,
-        sqlite_path,
+        db_path,
         store,
         syncer,
         queue,
@@ -520,6 +520,7 @@ async fn concurrency_and_restart_persistence() {
                         current_time_sec: Some(i as f64 * 5.0),
                         duration_sec: Some(200.0),
                         progress: None,
+                        updated_at: None,
                     },
                     Utc::now(),
                 )
@@ -530,9 +531,16 @@ async fn concurrency_and_restart_persistence() {
         h.await.unwrap();
     }
     env.store.checkpoint_wal().unwrap();
+    assert!(Store::open(&env.db_path).is_err());
 
-    // Reopen fresh Store on same DB file
-    let reopened = Store::open(&env.sqlite_path).unwrap();
+    let path = env.db_path.clone();
+    let TestEnv { _tmp, store, syncer, queue, router, .. } = env;
+    drop(store);
+    drop(syncer);
+    drop(queue);
+    drop(router);
+    let reopened = Store::open(&path).unwrap();
+    let _keep_tmp = _tmp;
     let v = reopened.get(&id).unwrap();
     assert_eq!(v.status, "in_progress");
     assert_eq!(v.max_time_sec, 60.0);
@@ -632,8 +640,8 @@ async fn xapi_oauth_refresh_and_429_retry() {
     });
 
     let tmp = TempDir::new().unwrap();
-    let sqlite_path = tmp.path().join("xapi.sqlite").to_string_lossy().to_string();
-    let store = Arc::new(Store::open(&sqlite_path).unwrap());
+    let db_path = tmp.path().join("xapi.db").to_string_lossy().to_string();
+    let store = Arc::new(Store::open(&db_path).unwrap());
     let origin = token_origin("init-refresh");
     let store_s = Arc::clone(&store);
     let orig_s = origin.clone();
@@ -692,8 +700,8 @@ struct HookEnv {
 
 fn setup_hook(cfg: crate::server::SyncConfig, seed_path: PathBuf) -> HookEnv {
     let tmp = TempDir::new().unwrap();
-    let sqlite_path = tmp.path().join("reel.sqlite").to_string_lossy().to_string();
-    let store = Arc::new(Store::open(&sqlite_path).unwrap());
+    let db_path = tmp.path().join("reel.db").to_string_lossy().to_string();
+    let store = Arc::new(Store::open(&db_path).unwrap());
     let provider: Arc<dyn Provider> = Arc::new(FixtureProvider { path: seed_path.clone() });
     let syncer = Arc::new(Syncer::new(Arc::clone(&store), provider));
     let queue = ArchiveQueue::disabled(Arc::clone(&store));
@@ -1019,4 +1027,60 @@ fn archive_url_allowlists() {
     assert!(crate::archive::is_x_status_url("https://x.com/user/status/123"));
     assert!(!crate::archive::is_x_status_url("https://evil.example/status/123"));
     assert!(!crate::archive::is_x_status_url("http://x.com/user/status/123"));
+}
+
+#[tokio::test]
+async fn stale_progress_does_not_overwrite_newer_and_media_blocks_loopback() {
+    let env = setup(false, None, false, vec![]);
+    env.syncer.run(false).await.unwrap();
+    let id = env.store.list(&crate::models::ListQuery {
+        status: "all".into(),
+        plex_status: "all".into(),
+        sort: "published_at".into(),
+        order: "desc".into(),
+        limit: 1,
+        offset: 0,
+        q: String::new(),
+    }).0[0].id.clone();
+
+    let (st, newer) = req_json(
+        &env.router,
+        Request::builder()
+            .method(Method::PATCH)
+            .uri(format!("/api/videos/{id}/progress"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"current_time_sec":40,"duration_sec":100,"updated_at":"2099-01-01T00:00:00Z"}"#,
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{newer}");
+    let (st, stale) = req_json(
+        &env.router,
+        Request::builder()
+            .method(Method::PATCH)
+            .uri(format!("/api/videos/{id}/progress"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"current_time_sec":5,"duration_sec":100,"updated_at":"2000-01-01T00:00:00Z"}"#,
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{stale}");
+    assert!((stale["current_time_sec"].as_f64().unwrap() - 40.0).abs() < 0.01);
+
+    let media = env
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/media?url=http://127.0.0.1/thumb.jpg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(media.status(), StatusCode::BAD_GATEWAY);
 }

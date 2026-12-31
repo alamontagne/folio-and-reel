@@ -1,6 +1,6 @@
 /* ==========================================================================
    Folio — API adapter
-   Speaks the Folio/Reel REST contract (API_CONTRACT.md v1, base /api) when a
+   Speaks the Folio REST contract (API_CONTRACT.md v1, base /api) when a
    backend answers GET /api/health; otherwise serves SAMPLE DATA from a local
    mock store. Reading state is always mirrored in localStorage so progress
    survives reloads and offline use.
@@ -401,16 +401,24 @@
     };
   }
 
+  function ts(v) { var t = Date.parse(v || ""); return isNaN(t) ? 0 : t; }
   function applyLocal(article) {
     var p = store.progress[article.id];
     var out = Object.assign({}, article);
-    out.scroll_progress = p ? p.scroll_progress || 0 : (article.scroll_progress || 0);
-    out.scroll_y = p ? p.scroll_y || 0 : (article.scroll_y || 0);
-    out.paragraph_index = p ? p.paragraph_index || 0 : (article.paragraph_index || 0);
-    out.status = p && p.status ? p.status : (article.status || "unread");
-    out.completed_reason = p && p.completed_reason !== undefined ? p.completed_reason : (article.completed_reason || null);
-    out.completed_at = p && p.completed_at !== undefined ? p.completed_at : (article.completed_at || null);
+    var serverTs = ts(article.last_read_at || article.updated_at);
+    var localTs = p ? ts(p.updated_at) : 0;
+    var useLocal = p && localTs >= serverTs;
+    out.scroll_progress = useLocal ? p.scroll_progress || 0 : (article.scroll_progress || 0);
+    out.scroll_y = useLocal ? p.scroll_y || 0 : (article.scroll_y || 0);
+    out.paragraph_index = useLocal ? p.paragraph_index || 0 : (article.paragraph_index || 0);
+    out.status = useLocal && p.status ? p.status : (article.status || "unread");
+    out.completed_reason = useLocal && p.completed_reason !== undefined ? p.completed_reason : (article.completed_reason || null);
+    out.completed_at = useLocal && p.completed_at !== undefined ? p.completed_at : (article.completed_at || null);
     out.started_at = p ? p.started_at || null : null;
+    out.last_read_at = useLocal ? (p.updated_at || article.last_read_at) : (article.last_read_at || null);
+    out.pinned = !!(article.pinned || (p && p.pinned));
+    out.dismissed = article.dismissed != null ? !!article.dismissed : !!(p && p.dismissed);
+    out.snoozed_until = article.snoozed_until || (p && p.snoozed_until) || null;
     if (out.read_time_min == null) out.read_time_min = Math.max(1, Math.ceil((out.word_count || 0) / WPM));
     if (out.needs_summary_popup == null) out.needs_summary_popup = out.read_time_min >= LONG_MINUTES;
     else if (mode === "mock") out.needs_summary_popup = out.read_time_min >= LONG_MINUTES;
@@ -427,7 +435,7 @@
   /* ------------------------------------------------------------ HTTP */
   function request(path, opts) {
     opts = opts || {};
-    var init = { method: opts.method || "GET", headers: { Accept: "application/json" } };
+    var init = { method: opts.method || "GET", headers: { Accept: "application/json" }, credentials: "include" };
     try { var tok = localStorage.getItem("folio_api_token"); if (tok) init.headers.Authorization = "Bearer " + tok; } catch (e) {}
     if (opts.body) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.body); }
     return fetch(base + path, init).then(function (r) {
@@ -436,9 +444,17 @@
           try {
             var entered = window.prompt("Folio API token");
             if (entered) {
-              localStorage.setItem("folio_api_token", entered.trim());
-              return request(path, opts);
+              var tok = entered.trim();
+              try { localStorage.setItem("folio_api_token", tok); } catch (e) {}
+              return fetch(base + "/session", { method: "POST", credentials: "include", headers: { Authorization: "Bearer " + tok, Accept: "application/json" } }).then(function () {
+                try { localStorage.removeItem("folio_api_token"); } catch (e) {}
+                return request(path, opts);
+              });
             }
+            var cancel = new Error("API token required");
+            cancel.status = 401;
+            cancel.cancelled = true;
+            throw cancel;
           } catch (e) {}
         }
         if (!r.ok) { var err = new Error((j && j.error && j.error.message) || ("HTTP " + r.status)); err.status = r.status; throw err; }
@@ -461,6 +477,7 @@
       var probe = window.__folioProbe || Promise.resolve(null);
       return probe.then(function (res) {
         if (res && res.base) { mode = "live"; base = res.base; }
+        else if (store.liveCache && Object.keys(store.liveCache).length) { mode = "live"; base = "/api"; }
         else { mode = "mock"; }
         return mode;
       });
@@ -489,6 +506,7 @@
     syncStatus: function () {
       if (mode !== "live") return Promise.resolve(null);
       return request("/health").then(function (j) {
+        if (j && j.last_synced_at) { store.lastSyncAt = j.last_synced_at; saveStore(store); }
         return j && j.last_synced_at !== undefined ? j.last_synced_at : null;
       }).catch(function () { return undefined; });
     },
@@ -567,7 +585,17 @@
       }
       recordLocal(id, patch);
       if (mode === "live") {
-        return request("/articles/" + encodeURIComponent(id) + "/progress", { method: "PATCH", body: patch }).catch(function (err) { if (err && err.status === 401) throw err; return null; });
+        var body = Object.assign({}, patch, { updated_at: store.progress[id].updated_at });
+        return request("/articles/" + encodeURIComponent(id) + "/progress", { method: "PATCH", body: body }).then(function (j) {
+          if (j && j.last_read_at) recordLocal(id, { updated_at: j.last_read_at, scroll_progress: j.scroll_progress, status: j.status });
+          return j;
+        }).catch(function (err) {
+          if (err && err.status === 401) throw err;
+          store.pending = store.pending || [];
+          store.pending.push({ id: id, body: body });
+          saveStore(store);
+          return null;
+        });
       }
       return Promise.resolve(null);
     },
@@ -587,6 +615,7 @@
       if (snapshot) {
         store.progress[id] = snapshot;
         saveStore(store);
+        saveProgressStore(true);
       } else {
         var prev = store.progress[id] || {};
         recordLocal(id, { status: (prev.scroll_progress || 0) > 0 ? "reading" : "unread", completed_reason: null, completed_at: null });
@@ -595,6 +624,47 @@
         return request("/articles/" + encodeURIComponent(id) + "/reopen", { method: "POST" }).catch(function (err) { if (err && err.status === 401) throw err; return null; });
       }
       return Promise.resolve(null);
+    },
+
+    flushPending: function () {
+      if (mode !== "live" || !store.pending || !store.pending.length) return Promise.resolve();
+      var jobs = store.pending.splice(0, store.pending.length);
+      saveStore(store);
+      return jobs.reduce(function (p, job) {
+        return p.then(function () {
+          return request("/articles/" + encodeURIComponent(job.id) + "/progress", { method: "PATCH", body: job.body }).catch(function () {
+            store.pending.push(job);
+          });
+        });
+      }, Promise.resolve()).then(function () { saveStore(store); });
+    },
+
+    setQueue: function (id, patch) {
+      recordLocal(id, patch);
+      if (mode === "live") {
+        return request("/articles/" + encodeURIComponent(id) + "/queue", { method: "PATCH", body: patch });
+      }
+      return Promise.resolve(store.progress[id]);
+    },
+
+    importUrl: function (url) {
+      if (mode !== "live") return Promise.reject(new Error("Import needs the Folio server"));
+      return request("/articles/import", { method: "POST", body: { url: url } });
+    },
+
+    mediaUrl: function (url) {
+      if (!url) return "";
+      if (mode !== "live") return url;
+      if (!/^https?:\/\//i.test(url)) return "";
+      return base + "/media?url=" + encodeURIComponent(url);
+    },
+
+    prefetchUnread: function (items) {
+      if (mode !== "live") return Promise.resolve();
+      var unread = (items || []).filter(function (a) { return a.status === "unread"; }).slice(0, 12);
+      return unread.reduce(function (p, a) {
+        return p.then(function () { return api.get(a.id).catch(function () { return null; }); });
+      }, Promise.resolve());
     },
 
     _emit: emit

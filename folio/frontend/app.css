@@ -984,3 +984,58 @@ body.focus-mode[data-layout="desktop"][data-right="reader"] .prose {
 }
 body.focus-mode[data-right="reader"] .reader-bar-left { padding-left: 4px; }
 body.focus-mode[data-layout="duo"] .sheet-layer { left: 0; }
+
+.search-row { display: flex; gap: 8px; padding: 8px 0 4px; }
+.search-row[hidden] { display: none; }
+.search-input { flex: 1; min-height: 40px; border-radius: 10px; border: 1px solid var(--border-hairline); background: var(--bg-surface); color: var(--text-primary); padding: 0 12px; }
+.post-media img, .prose figure img { max-width: 100%; border-radius: 12px; }
+.quoted-post, .toc { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--border-hairline); border-radius: 12px; background: var(--bg-surface); }
+.quoted-kicker { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.post-links, .reader-nav, .post-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.prose a { color: var(--gold-bright); }
+.is-match { outline: 1px solid var(--teal-border); }
+body[data-theme="sepia"] { --bg-canvas: #f3ead7; --bg-surface: #efe3cc; --text-primary: #3b2f22; --text-secondary: #6a5844; --text-prose: #3b2f22; --text-muted: #7a6854; }
+body[data-theme="daylight"] { --bg-canvas: #f7f4ee; --bg-surface: #fffdf8; --text-primary: #1c1915; --text-secondary: #5c564c; --text-prose: #1c1915; --text-muted: #6d675e; }
+body[data-theme="sepia"], body[data-theme="daylight"] { background: var(--bg-canvas); color: var(--text-primary); }
+body.book-spread .pane-left,
+body.book-spread .hinge,
+body.book-spread .thumb-rail { display: none; }
+body.book-spread .app { grid-template-columns: 1fr; }
+body.book-spread .reader,
+body.book-spread .reader-scroll { overflow: hidden; }
+body.book-spread .prose {
+  overflow: clip;
+  column-count: 2;
+  column-gap: 36px;
+  column-fill: auto;
+  height: calc(100vh - 96px);
+  max-width: none;
+  width: calc(100% - 16px);
+  padding-left: 28px;
+  padding-right: 20px;
+  box-sizing: border-box;
+}
+body.book-spread .reader::before {
+  content: "";
+  position: absolute;
+  top: 56px;
+  right: 0;
+  bottom: 0;
+  width: 64px;
+  background: var(--bg-canvas);
+  z-index: 4;
+  pointer-events: none;
+}
+body.book-spread .reader::after {
+  content: "";
+  position: absolute;
+  top: 56px;
+  bottom: 0;
+  left: 50%;
+  width: 18px;
+  margin-left: -9px;
+  background: linear-gradient(90deg, transparent, rgba(0,0,0,0.45), transparent);
+  pointer-events: none;
+}
+body.book-stacked .prose { max-width: 68ch; margin: 0 auto; }
+.thumb-rail { right: 12px; top: 58%; }

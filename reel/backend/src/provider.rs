@@ -952,8 +952,15 @@ impl Provider for XApiProvider {
 
     fn quiesce<'a>(&'a self) -> BoxFuture<'a, ()> {
         Box::pin(async {
-            // Keep the lock: no new exchange may start while the process is exiting.
-            std::mem::forget(self.auth.lock().await);
+            // Flush any rotated tokens that failed to persist, then keep the lock so
+            // no new exchange may start while the process is exiting.
+            {
+                let mut st = self.auth.lock().await;
+                if st.unsaved {
+                    let _ = Self::persist(&mut st, self.save_tokens.as_ref()).await;
+                }
+                std::mem::forget(st);
+            }
         })
     }
 }

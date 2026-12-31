@@ -36,6 +36,7 @@ services:
       LIVE_SEED_PATH: "/data/to-read-live-seed.json"
       SEED_ON_START: "1"
       SUMMARY_MIN_WORDS: "600"
+      MEDIA_CACHE_DIR: "/data/media-cache"
       # Optional sync settings. Put real values in a local, untracked env file or your secret store.
       # API_TOKEN: ""
       # ALLOWED_HOSTS: "folio.your-domain.example.com"
@@ -83,6 +84,7 @@ services:
       SEED_PATH: "/data/to-watch.live.json"
       SEED_ON_START: "1"
       PLEX_ARCHIVER: "off"
+      MEDIA_CACHE_DIR: "/data/media-cache"
       # Optional sync settings.
       # API_TOKEN: ""
       # ALLOWED_HOSTS: "reel.your-domain.example.com"

@@ -38,7 +38,7 @@ pub struct AppState {
     pub api_token_hash: Option<[u8; 32]>,
     pub trusted_origins: HashSet<String>,
     pub allowed_hosts: HashSet<String>,
-    /// On-demand webhook sync (Sync button -> your automation webhook). Empty URL = local sync.
+    /// On-demand webhook sync (Sync button -> Grok Bot routine). Empty URL = local sync.
     pub webhook_url: Option<String>,
     pub webhook_secret: Option<String>,
     /// Bearer token accepted by POST /api/sync/seed.
@@ -199,26 +199,46 @@ impl AppState {
         Ok(Arc::new(st))
     }
 
+    fn token_matches_hash(want: &[u8; 32], tok: &str) -> bool {
+        let mut h = Sha256::new();
+        h.update(tok.as_bytes());
+        let got: [u8; 32] = h.finalize().into();
+        bool::from(got.ct_eq(want))
+    }
+
+    fn cookie_token(headers: &HeaderMap) -> Option<String> {
+        let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+        for part in raw.split(';') {
+            let part = part.trim();
+            if let Some(v) = part.strip_prefix("reel_session=") {
+                if !v.is_empty() {
+                    return Some(v.to_string());
+                }
+            }
+        }
+        None
+    }
+
     fn authorized(&self, headers: &HeaderMap) -> bool {
         let Some(want) = self.api_token_hash else {
             return true;
         };
-        let Some(raw) = headers
+        if let Some(raw) = headers
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
-        else {
-            return false;
-        };
-        let Some((scheme, tok)) = raw.split_once(' ') else {
-            return false;
-        };
-        if !scheme.eq_ignore_ascii_case("bearer") {
-            return false;
+        {
+            if let Some((scheme, tok)) = raw.split_once(' ') {
+                if scheme.eq_ignore_ascii_case("bearer")
+                    && Self::token_matches_hash(&want, tok.trim())
+                {
+                    return true;
+                }
+            }
         }
-        let mut h = Sha256::new();
-        h.update(tok.as_bytes());
-        let got: [u8; 32] = h.finalize().into();
-        bool::from(got.ct_eq(&want))
+        if let Some(tok) = Self::cookie_token(headers) {
+            return Self::token_matches_hash(&want, &tok);
+        }
+        false
     }
 
     fn host_allowed(&self, headers: &HeaderMap) -> bool {
@@ -351,7 +371,7 @@ fn apply_security_headers(resp: &mut Response) {
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: blob:; media-src 'self' https://video.twimg.com blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' https://video.twimg.com blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
         ),
     );
 }
@@ -510,6 +530,88 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_digit())
 }
 
+fn media_cache_dir() -> PathBuf {
+    std::env::var("MEDIA_CACHE_DIR")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("./data/media-cache"))
+}
+
+async fn handle_session(state: &Arc<AppState>, headers: &HeaderMap, body: Body) -> Response {
+    let Some(want) = state.api_token_hash else {
+        return json_val_resp(StatusCode::OK, &serde_json::json!({"ok": true, "auth": "open"}));
+    };
+    let mut token = String::new();
+    if let Some(raw) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+        if let Some((scheme, tok)) = raw.split_once(' ') {
+            if scheme.eq_ignore_ascii_case("bearer") {
+                token = tok.trim().to_string();
+            }
+        }
+    }
+    if token.is_empty() {
+        if let Ok(bytes) = read_limited_body(body).await {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                token = v.get("token").and_then(|t| t.as_str()).unwrap_or("").to_string();
+            }
+        }
+    }
+    if token.is_empty() || !AppState::token_matches_hash(&want, token.trim()) {
+        return err_resp(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "missing or invalid bearer token",
+        );
+    }
+    let mut resp = json_val_resp(StatusCode::OK, &serde_json::json!({"ok": true}));
+    let cookie = format!("reel_session={}; Path=/; HttpOnly; SameSite=Lax", token.trim());
+    if let Ok(v) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    resp
+}
+
+async fn handle_media(query: Option<&str>) -> Response {
+    let q = parse_query(query);
+    let url = q.get("url").cloned().or_else(|| q.get("u").cloned()).unwrap_or_default();
+    if !crate::ssrf::is_ordinary_http_url(&url) {
+        return err_resp(StatusCode::BAD_REQUEST, "bad_request", "url must be http(s)");
+    }
+    let dir = media_cache_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let key = crate::ssrf::media_cache_key(&url);
+    let bin = dir.join(format!("{key}.bin"));
+    let meta = dir.join(format!("{key}.type"));
+    if bin.is_file() {
+        if let Ok(bytes) = tokio::fs::read(&bin).await {
+            let ctype = std::fs::read_to_string(&meta).unwrap_or_else(|_| "image/jpeg".into());
+            return bytes_media_resp(&ctype, bytes);
+        }
+    }
+    match crate::ssrf::fetch_public(&url, crate::ssrf::MAX_IMAGE_BYTES).await {
+        Ok(fetched) => {
+            let _ = tokio::fs::write(&bin, &fetched.bytes).await;
+            let _ = tokio::fs::write(&meta, fetched.content_type.as_bytes()).await;
+            bytes_media_resp(&fetched.content_type, fetched.bytes)
+        }
+        Err(e) => err_resp(StatusCode::BAD_GATEWAY, "fetch_failed", &e),
+    }
+}
+
+fn bytes_media_resp(ctype: &str, bytes: Vec<u8>) -> Response {
+    let mut resp = Response::new(Body::from(bytes));
+    *resp.status_mut() = StatusCode::OK;
+    if let Ok(v) = HeaderValue::from_str(ctype) {
+        resp.headers_mut().insert(header::CONTENT_TYPE, v);
+    }
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=86400"),
+    );
+    resp
+}
+
 async fn dispatch(State(state): State<Arc<AppState>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
@@ -524,7 +626,7 @@ async fn dispatch(State(state): State<Arc<AppState>>, req: Request) -> Response 
         }
         // Seed push uses SYNC_PUSH_TOKEN only, matching Folio, so operators do not
         // have to reuse API_TOKEN for the edge helper.
-        if path != "/api/health" && path != "/api/sync/seed" {
+        if path != "/api/health" && path != "/api/sync/seed" && path != "/api/session" {
             if !state.host_allowed(req.headers()) {
                 let resp = err_resp(StatusCode::FORBIDDEN, "forbidden", "untrusted host header");
                 return finish_response(resp, &headers, &trusted).await;
@@ -633,6 +735,19 @@ async fn dispatch_api(state: &Arc<AppState>, path: &str, req: Request) -> Respon
                 Ok(res) => json_val_resp(StatusCode::OK, &res),
                 Err(e) => err_resp(StatusCode::BAD_GATEWAY, "sync_failed", &e),
             }
+        }
+        "/api/session" => {
+            if method != Method::POST {
+                return method_not_allowed("POST");
+            }
+            let headers = req.headers().clone();
+            handle_session(state, &headers, req.into_body()).await
+        }
+        "/api/media" => {
+            if method != Method::GET && method != Method::HEAD {
+                return method_not_allowed("GET");
+            }
+            handle_media(req.uri().query()).await
         }
         "/api/videos" => {
             if method != Method::GET {

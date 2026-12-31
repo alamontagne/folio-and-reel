@@ -103,6 +103,10 @@ pub struct ArticleSummary {
     pub content_type: String,
     pub preview: String,
     pub in_folder: bool,
+    pub last_read_at: Option<String>,
+    pub pinned: bool,
+    pub dismissed: bool,
+    pub snoozed_until: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -133,6 +137,16 @@ pub struct ProgressPatch {
     pub scroll_progress: Option<f64>,
     pub scroll_y: Option<i64>,
     pub paragraph_index: Option<i64>,
+    /// Client clock for last-write-wins merge. Older writes are ignored.
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct QueuePatch {
+    pub pinned: Option<bool>,
+    pub dismissed: Option<bool>,
+    pub snoozed_until: Option<String>,
+    pub clear_snooze: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

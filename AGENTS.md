@@ -25,7 +25,7 @@ examples/push-seed.sh           Push a seed to Folio or Reel
 examples/Caddyfile.mtls.snippet Optional mTLS reverse proxy for seed pushes
 folio/
   backend/                      Cargo project (src/, fixtures/ used by tests)
-  frontend/                     PWA (index.html, app.js, api.js, app.css, sw.js, assets/)
+  frontend/                     PWA (index.html, probe.js, app.js, api.js, app.css, sw.js, fonts/, assets/)
   sample-seed.json              Synthetic Folio seed, bundled into the image
   Dockerfile                    Multi-stage build, context = folio/
   docker-compose.yml            Folio only
@@ -33,7 +33,7 @@ folio/
   API_CONTRACT.md               Full HTTP API
 reel/
   backend/
-  frontend/                     PWA + media/ sample clips and posters
+  frontend/                     PWA + fonts/ + media/ sample clips and posters
   sample-seed.json              Synthetic Reel seed, bundled into the image
   Dockerfile                    Multi-stage build, context = reel/
   docker-compose.yml
@@ -116,6 +116,7 @@ No variable is required for the default demo. Defaults below are the image defau
 | `X_CLIENT_ID` | mode 2 | unset | OAuth 2.0 client id |
 | `X_CLIENT_SECRET` | mode 2 | unset | OAuth 2.0 client secret (confidential clients) |
 | `X_API_BASE` | no | `https://api.x.com` | API base URL |
+| `MEDIA_CACHE_DIR` | no | `/data/media-cache` | Cached article images |
 
 ### Reel
 
@@ -147,6 +148,7 @@ No variable is required for the default demo. Defaults below are the image defau
 | `YTDLP_PATH` / `YTDLP_BIN` | no | `yt-dlp` | yt-dlp binary |
 | `YTDLP_COOKIES_FILE` | no | unset | Optional cookies file for yt-dlp |
 | `ARCHIVE_MAX_BYTES` | no | `8589934592` | Maximum archived download size |
+| `MEDIA_CACHE_DIR` | no | `/data/media-cache` | Cached thumbnails |
 
 Never commit real tokens. Keep them in an untracked local file or a secret manager.
 
@@ -364,6 +366,8 @@ After receiving the webhook, the automation fetches the folder and pushes the se
 6. **Startup seeding only fills an empty database.** Changing the bundled sample after first start does not replace existing rows; push a seed or clear the volume.
 7. **Loopback by default.** A non-loopback bind refuses to start without `API_TOKEN` unless `ALLOW_INSECURE_LAN=1`. Set `API_TOKEN` or use an authenticating proxy before exposing either port.
 8. **HTTPS webhooks.** `SYNC_WEBHOOK_URL` must be HTTPS. Redirects are not followed.
+9. **Ordinary URLs only.** Bookmark links, image cache, and Folio article import accept only `http`/`https` URLs. Private, loopback, and LAN addresses are refused.
+10. **Self-hosted fonts.** Do not reintroduce Google Fonts; the CSP allows fonts from this origin only.
 
 ## 8. Checklist before finishing
 

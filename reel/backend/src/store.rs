@@ -77,6 +77,7 @@ impl Index {
 pub struct Store {
     conn: Mutex<Connection>,
     index: RwLock<Index>,
+    _lock_file: Option<std::fs::File>,
 }
 
 pub fn token_origin(seed: &str) -> String {
@@ -131,6 +132,19 @@ impl Store {
             }
         }
         restrict_to_owner(path).map_err(|e| format!("restrict db file {path}: {e}"))?;
+        let mut lock_file = None;
+        if path != ":memory:" {
+            let lock_path = format!("{path}.lock");
+            let lf = std::fs::OpenOptions::new()
+                .create(true)
+                .read(true)
+                .write(true)
+                .open(&lock_path)
+                .map_err(|e| format!("open db lock {lock_path}: {e}"))?;
+            fs2::FileExt::try_lock_exclusive(&lf)
+                .map_err(|e| format!("database {path} is already locked by another process: {e}"))?;
+            lock_file = Some(lf);
+        }
         let conn = Connection::open(path).map_err(|e| format!("open db {path}: {e}"))?;
         // `videos` without `video_progress` was written by another version. CREATE TABLE IF NOT
         // EXISTS would keep it, and its watch state would silently read as "unread".
@@ -220,6 +234,7 @@ impl Store {
         let store = Self {
             conn: Mutex::new(conn),
             index: RwLock::new(Index::default()),
+            _lock_file: lock_file,
         };
         store.reload_index().map_err(|e| format!("load index: {e}"))?;
         Ok(store)
@@ -700,6 +715,14 @@ impl Store {
             };
             idx.entries[pos].video.clone()
         };
+
+        if let Some(ref incoming) = p.updated_at {
+            if let Some(ref stored) = current.last_played_at {
+                if stored.as_str() > incoming.as_str() {
+                    return Ok((current, false));
+                }
+            }
+        }
 
         let mut dur = current.duration_sec;
         let mut dur_override: Option<f64> = None;

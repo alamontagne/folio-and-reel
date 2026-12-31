@@ -30,6 +30,7 @@ Folio and Reel split that pile into two calm queues, one for reading and one for
 | **Main view** | Serif reader with saved scroll position and paragraph | Dark cinema player with resume-from-timestamp |
 | **Focus** | iPad Focus mode hides the queue and chrome | Native Safari fullscreen via `webkitEnterFullscreen` |
 | **Progress** | Unread, reading, done; finish by reaching the end or marking done | Position, watched, reopen; end card offers the next video |
+| **Tools** | Search, pin/snooze/dismiss, linked-article import, Duo book mode | Search and length filters, playback speed, offline downloads |
 | **Summaries** | Short extractive summary for long pieces | Titles derived from the post text |
 | **Port** | `:8789` | `:8790` |
 | **Storage** | SQLite in a `/data` volume | SQLite in a `/data` volume |
@@ -90,8 +91,20 @@ Most people will hand this repo to a coding agent. Point it at the playbook:
 - **Native Safari fullscreen.** Reel uses `webkitEnterFullscreen` on iPad and iPhone, where the standard Fullscreen API is not available for video.
 - **Thumb rails on phones and foldables.** Primary actions sit on a right-edge rail within thumb reach, including on foldable layouts.
 - **The `video.twimg.com` 403 fix.** X's video CDN rejects requests that carry a Referer from another site. Reel sets `no-referrer` on the page and on the `<video>` element so playback works in iPad Safari.
+- **Self-hosted fonts.** Both apps ship their type locally. The Content Security Policy no longer allows Google Fonts or inline scripts.
+- **Folio reader tools.** Search jumps to a passage. Pin, snooze, or dismiss from the reader; hidden items stay under the Hidden filter. Images, links, quoted posts, and Open original appear in the article. On an unfolded Duo-sized screen the reader uses two columns.
+- **Linked articles.** Tap Read linked article, or open `/share?url=https://example.com/essay`. Folio fetches the page through an SSRF-safe fetcher that refuses private and local addresses.
+- **Reel playback.** The HUD has −10 / +10, speed, unmute, and picture-in-picture. Search and filters cover length, half-watched, and Plex state. Download saves a clip for offline playback.
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### iPhone share sheet
+
+Folio registers a PWA share target at `/share`. iOS Safari does not always offer PWAs in the share sheet. If Folio is missing there, use a Shortcut:
+
+1. Create a shortcut that receives URLs from the share sheet.
+2. Open `http://localhost:8789/share?url=` plus the shared URL.
+3. Folio imports the page through the safe fetcher and opens the clean copy.
 
 ## Repository layout
 
@@ -129,6 +142,8 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 The binaries bind to `127.0.0.1` by default. A non-loopback bind requires `API_TOKEN` unless `ALLOW_INSECURE_LAN=1`. The published Compose files keep `BIND=0.0.0.0` inside the container, publish the ports on loopback, and set `ALLOW_INSECURE_LAN=1` so `docker compose up` still works on localhost without a token.
 
 Before exposing either app beyond localhost, set `API_TOKEN`, remove `ALLOW_INSECURE_LAN`, put the app behind a reverse proxy with authentication or mTLS, or do both. Keep tokens in a local untracked `.env` file or a secret store. Cross-origin browser reads are denied unless the request is same-origin or listed in `TRUSTED_ORIGINS`. `SYNC_WEBHOOK_URL` must be HTTPS.
+
+Bookmark links and images are accepted only as ordinary `http` or `https` URLs. Image cache and linked-article fetch refuse private, loopback, link-local, and LAN addresses after DNS resolution and again after redirects. Optional `MEDIA_CACHE_DIR` defaults under the `/data` volume.
 
 The sample seeds are invented. They contain no real bookmarks.
 

@@ -84,6 +84,14 @@ Notes:
 
 ## Endpoints
 
+### POST /api/session
+
+When `API_TOKEN` is set, send the token as Bearer or JSON `{"token":"..."}`. On success the response sets `reel_session` as an HttpOnly cookie. Existing Bearer clients keep working. Seed push authenticates with `SYNC_PUSH_TOKEN` only.
+
+### GET /api/media?url=
+
+Caches an ordinary http(s) thumbnail on the server and serves it from this origin. Private and local addresses are blocked.
+
 ### GET /api/health
 
 ```json
@@ -291,6 +299,7 @@ including over a static `frontend/api/health` fallback file. Range requests are 
 | `TRUSTED_ORIGINS` | unset | extra CORS origins |
 | `ALLOWED_HOSTS` | unset | extra Host header values |
 | `ARCHIVE_MAX_BYTES` | `8589934592` | maximum archived download size |
+| `MEDIA_CACHE_DIR` | `./data/media-cache` | directory for cached thumbnails |
 | `X_USER_ID` | `<your X user id>` | your numeric X user id (required for `xapi`) |
 | `X_FOLDER_ID` | `1000000000000000002` | "To watch" bookmark folder id (required for `xapi`) |
 | `X_ACCESS_TOKEN` | unset | OAuth2 user token for `xapi` provider (`bookmark.read tweet.read users.read`, plus `offline.access` to refresh) |

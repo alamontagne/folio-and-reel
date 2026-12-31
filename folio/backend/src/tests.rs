@@ -271,7 +271,7 @@ async fn test_security_auth_cors_rebinding_and_static_traversal() {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("index.html"), "<html>folio</html>").unwrap();
     std::fs::write(dir.path().join("api.js"), "console.log('folio');").unwrap();
-    std::fs::write(dir.path().join(".hidden-file"), "topsecret").unwrap();
+    std::fs::write(dir.path().join(".secret"), "topsecret").unwrap();
 
     // 1. Bearer token auth
     let (app, _, _) = make_app(
@@ -319,7 +319,7 @@ async fn test_security_auth_cors_rebinding_and_static_traversal() {
 
     let resp = app
         .clone()
-        .oneshot(Request::builder().uri("/.hidden-file").body(Body::empty()).unwrap())
+        .oneshot(Request::builder().uri("/.secret").body(Body::empty()).unwrap())
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
@@ -409,7 +409,7 @@ async fn test_security_auth_cors_rebinding_and_static_traversal() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_restart_persistence_lockfile_and_multithreaded_concurrency() {
     let dir = TempDir::new().unwrap();
-    let db_path = dir.path().join("persist.sqlite").to_string_lossy().to_string();
+    let db_path = dir.path().join("persist.db").to_string_lossy().to_string();
 
     let saved_id = {
         let (app, store, _syncer) = make_app(&db_path, None, None, vec![], vec![]).await;
@@ -478,7 +478,7 @@ async fn test_restart_persistence_lockfile_and_multithreaded_concurrency() {
 #[tokio::test]
 async fn test_p1_5_migrated_db_reopen_survives_reload() {
     let dir = TempDir::new().unwrap();
-    let db_path = dir.path().join("migrated.sqlite").to_string_lossy().to_string();
+    let db_path = dir.path().join("migrated.db").to_string_lossy().to_string();
     let store = Store::open(&db_path).unwrap();
     let provider = Arc::new(FixtureProvider { path: fixture_path(), live_path: None });
     let syncer = Syncer::new(Arc::new(store), provider, 600);
@@ -520,7 +520,7 @@ async fn test_p1_5_migrated_db_reopen_survives_reload() {
 #[tokio::test]
 async fn test_p0_1_xapi_single_use_refresh_rotation_and_persistence() {
     let dir = TempDir::new().unwrap();
-    let db_path = dir.path().join("xapi.sqlite").to_string_lossy().to_string();
+    let db_path = dir.path().join("xapi.db").to_string_lossy().to_string();
     let store = Arc::new(Store::open(&db_path).unwrap());
 
     let token_calls = Arc::new(AtomicUsize::new(0));
@@ -645,7 +645,7 @@ async fn build_app_with(
     dir: &TempDir,
     cfg: SyncConfig,
 ) -> (Router, Arc<Store>) {
-    let db_path = dir.path().join("x-to-read.sqlite").to_string_lossy().to_string();
+    let db_path = dir.path().join("x-to-read.db").to_string_lossy().to_string();
     let store = Arc::new(Store::open(&db_path).expect("open store"));
     let provider = Arc::new(FixtureProvider {
         path: fixture_path(),
@@ -1042,4 +1042,80 @@ async fn test_cors_headers_empty_seed_and_etag() {
         .await
         .unwrap();
     assert_eq!(second.status(), StatusCode::NOT_MODIFIED);
+}
+
+#[tokio::test]
+async fn test_seed_push_refreshes_known_articles_and_rejects_private_media() {
+    let dir = TempDir::new().unwrap();
+    let live = dir.path().join("to-read-live-seed.json");
+    let (app, _) = build_app_with(
+        &dir,
+        SyncConfig {
+            push_token: "push-token-123".into(),
+            live_seed_path: live,
+            ..Default::default()
+        },
+    )
+    .await;
+    let (_, list) = req_json(&app, Method::GET, "/api/articles?limit=1", None, &[]).await;
+    let id = list["items"][0]["id"].as_str().unwrap().to_string();
+    let mut seed: Value = serde_json::from_str(&std::fs::read_to_string(fixture_path()).unwrap()).unwrap();
+    for item in seed["items"].as_array_mut().unwrap() {
+        if item["id"] == id {
+            item["title"] = Value::String("Corrected title from seed".into());
+        }
+    }
+    let (st, body) = req_json(
+        &app,
+        Method::POST,
+        "/api/sync/seed",
+        Some(&seed.to_string()),
+        &[("Authorization", "Bearer push-token-123")],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let (st, detail) = req_json(&app, Method::GET, &format!("/api/articles/{id}"), None, &[]).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(detail["title"], "Corrected title from seed");
+
+    let (st, _) = req_json(
+        &app,
+        Method::GET,
+        "/api/media?url=http://127.0.0.1/secret.png",
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY);
+
+    let (st, _) = req_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/articles/{id}/progress"),
+        Some(r#"{"scroll_progress":0.4,"updated_at":"2099-01-01T00:00:00Z"}"#),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, stale) = req_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/articles/{id}/progress"),
+        Some(r#"{"scroll_progress":0.1,"updated_at":"2000-01-01T00:00:00Z"}"#),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!((stale["scroll_progress"].as_f64().unwrap() - 0.4).abs() < 0.001);
+
+    let (st, queued) = req_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/articles/{id}/queue"),
+        Some(r#"{"pinned":true,"dismissed":false}"#),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{queued}");
+    assert_eq!(queued["pinned"], true);
 }

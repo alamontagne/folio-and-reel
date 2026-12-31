@@ -1,11 +1,13 @@
 /* To-read PWA service worker — app-shell cache, network-first for API. */
-const VERSION = "folio-v6-focus";
+const VERSION = "folio-v7-batch";
 const SHELL = [
   "./",
   "./index.html",
-  "./app.css?v=v6",
-  "./api.js?v=v6",
-  "./app.js?v=v6",
+  "./app.css?v=v7",
+  "./api.js?v=v7",
+  "./app.js?v=v7",
+  "./probe.js?v=v7",
+  "./fonts/fonts.css?v=v7",
   "./manifest.webmanifest",
   "./assets/icon.svg",
   "./assets/icon-192.png",
@@ -34,6 +36,10 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.includes("/api/")) return;
 
   // Fonts: cache-first so the reader keeps its typography offline.
+  if (url.pathname.indexOf("/fonts/") !== -1) {
+    event.respondWith(caches.open(VERSION).then(function (cache) { return cache.match(req).then(function (hit) { return hit || fetch(req).then(function (res) { if (res.ok) cache.put(req, res.clone()); return res; }); }); }));
+    return;
+  }
   if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
     event.respondWith(
       caches.open(VERSION + "-fonts").then(async (cache) => {

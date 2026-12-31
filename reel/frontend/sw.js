@@ -1,11 +1,13 @@
 /* Reel PWA service worker — app-shell cache, network-first for API and media ranges. */
-const VERSION = "reel-v6-focus";
+const VERSION = "reel-v7-batch";
 const SHELL = [
   "./",
   "./index.html",
-  "./app.css?v=v6",
-  "./api.js?v=v6",
-  "./app.js?v=v6",
+  "./app.css?v=v7",
+  "./api.js?v=v7",
+  "./app.js?v=v7",
+  "./probe.js?v=v7",
+  "./fonts/fonts.css?v=v7",
   "./manifest.webmanifest",
   "./assets/icon.svg",
   "./assets/icon-192.png",

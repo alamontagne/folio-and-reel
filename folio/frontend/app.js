@@ -46,7 +46,14 @@
   /* ------------------------------------------------------------ Utils */
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function byId(id) { for (var i = 0; i < state.articles.length; i++) if (state.articles[i].id === id) return state.articles[i]; return null; }
-  function isLong(a) { return (a.read_time_min || 0) >= LONG_MIN; }
+  function isLong(a) { return a.needs_summary_popup === true || (a.needs_summary_popup == null && (a.read_time_min || 0) >= LONG_MIN); }
+  function isHidden(a) {
+    if (a.dismissed) return true;
+    if (a.snoozed_until && Date.parse(a.snoozed_until) > Date.now()) return true;
+    return false;
+  }
+  function safeUrl(u) { return typeof u === "string" && /^https?:\/\//i.test(u) ? u : ""; }
+  function mediaSrc(u) { return API.mediaUrl ? API.mediaUrl(u) : safeUrl(u); }
   function pct(r) { return Math.round(Math.max(0, Math.min(1, r || 0)) * 100); }
   function isDual() { return state.layout !== "single"; }
 
@@ -70,8 +77,9 @@
     return list.slice().sort(function (a, b) { return dir * (new Date(a.published_at) - new Date(b.published_at)); });
   }
   function counts() {
-    var c = { all: state.articles.length, unread: 0, reading: 0, done: 0, open: 0 };
+    var c = { all: state.articles.length, unread: 0, reading: 0, done: 0, open: 0, hidden: 0 };
     state.articles.forEach(function (a) {
+      if (isHidden(a)) { c.hidden++; return; }
       if (a.status === "done") c.done++;
       else if (a.status === "reading") { c.reading++; c.open++; }
       else { c.unread++; c.open++; }
@@ -166,6 +174,7 @@
     $('[data-count="open"]').textContent = c.open;
     $('[data-count="reading"]').textContent = c.reading;
     $('[data-count="done"]').textContent = c.done;
+    if ($('[data-count="hidden"]')) $('[data-count="hidden"]').textContent = c.hidden;
     $$(".filter").forEach(function (f) { f.setAttribute("aria-selected", f.dataset.filter === state.filter ? "true" : "false"); });
     var sortBtn = $("#sortBtn");
     sortBtn.dataset.order = state.order;
@@ -173,12 +182,21 @@
     sortBtn.setAttribute("aria-label", "Sort order: " + (state.order === "asc" ? "oldest first" : "newest first") + ". Tap to change.");
     $("#syncTime").textContent = fmtSync(API.lastSyncAt);
 
+    var q = (state.query || "").trim().toLowerCase();
     var list = state.articles.filter(function (a) {
+      if (state.filter === "hidden") return isHidden(a);
+      if (isHidden(a)) return false;
       if (state.filter === "queue") return a.status !== "done";
       if (state.filter === "reading") return a.status === "reading";
       return a.status === "done";
     });
+    if (q) {
+      list = list.filter(function (a) {
+        return [a.title, a.author_name, a.author_handle, a.preview, a.body_text].join(" ").toLowerCase().indexOf(q) !== -1;
+      });
+    }
     list = sorted(list);
+    list.sort(function (a, b) { return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0); });
 
     var ol = $("#queueList");
     ol.innerHTML = list.map(function (a) {
@@ -228,8 +246,8 @@
       if (inList) { html += "</ul>"; inList = false; }
       if (b.type === "heading") html += '<h2 data-idx="' + i + '">' + t + "</h2>";
       else if (b.type === "quote") html += '<blockquote data-idx="' + i + '">' + t + "</blockquote>";
-      else if (b.type === "image") { if (b.url) html += '<figure data-idx="' + i + '"><img src="' + esc(b.url) + '" alt="' + esc(b.alt || "") + '" loading="lazy" />' + (b.alt ? "<figcaption>" + esc(b.alt) + "</figcaption>" : "") + "</figure>"; }
-      else if (b.type) html += '<p data-idx="' + i + '">' + t.replace(/\n/g, "<br />") + "</p>";
+      else if (b.type === "image") { var src = mediaSrc(b.url); if (src) html += '<figure data-idx="' + i + '"><img src="' + esc(src) + '" alt="' + esc(b.alt || "") + '" loading="lazy" />' + (b.alt ? "<figcaption>" + esc(b.alt) + "</figcaption>" : "") + "</figure>"; }
+      else if (b.type) html += '<p data-idx="' + i + '">' + linkify(b.text || "") + "</p>";
     });
     if (inList) html += "</ul>";
     return html;
@@ -254,6 +272,60 @@
     return open.filter(function (a) { return a.status === "reading"; })[0] || open[0] || null;
   }
 
+  function linkify(text) {
+    var raw = String(text || "");
+    var re = /(https?:\/\/[^\s<]+)/g;
+    var out = "";
+    var last = 0;
+    var m;
+    while ((m = re.exec(raw))) {
+      out += esc(raw.slice(last, m.index));
+      var href = safeUrl(m[1].replace(/[),.;]+$/, ""));
+      out += href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(m[1]) + "</a>" : esc(m[1]);
+      last = m.index + m[1].length;
+    }
+    out += esc(raw.slice(last));
+    return out.replace(/\n/g, "<br />");
+  }
+
+  function postExtras(a) {
+    var html = "";
+    (a.media || []).forEach(function (m) {
+      var src = mediaSrc(m.url);
+      if (src) html += '<figure class="post-media"><img src="' + esc(src) + '" alt="" loading="lazy" /></figure>';
+    });
+    if (a.quoted_post) {
+      html += '<aside class="quoted-post"><p class="quoted-kicker">Quoted post</p><p class="mono">@' + esc(a.quoted_post.author_handle || "") + '</p><p>' + esc(a.quoted_post.text || "") + "</p></aside>";
+    }
+    if (a.links && a.links.length) {
+      html += '<ul class="post-links">' + a.links.map(function (l) {
+        var href = safeUrl(l.url);
+        return href ? '<li><a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label || href) + "</a></li>" : "";
+      }).join("") + "</ul>";
+    }
+    var original = safeUrl(a.source_url);
+    var external = safeUrl(a.external_url);
+    html += '<div class="post-actions">';
+    if (original) html += '<a class="btn btn-quiet" href="' + esc(original) + '" target="_blank" rel="noopener noreferrer">Open original</a>';
+    if (external) html += '<button class="btn btn-primary" type="button" data-read-link="' + esc(external) + '">Read linked article</button>';
+    html += '<button class="chip-btn" type="button" data-pin="' + esc(a.id) + '">' + (a.pinned ? "Unpin" : "Pin") + "</button>";
+    html += '<button class="chip-btn" type="button" data-snooze="' + esc(a.id) + '">Snooze</button>';
+    html += '<button class="chip-btn" type="button" data-dismiss="' + esc(a.id) + '">Dismiss</button>';
+    html += "</div>";
+    var heads = (a.blocks || []).filter(function (b) { return b.type === "heading"; });
+    if (heads.length) {
+      html += '<nav class="toc" id="tocNav" hidden><p class="quoted-kicker">Contents</p>' + heads.map(function (h, i) {
+        return '<button type="button" data-toc="' + i + '">' + esc(h.text) + "</button>";
+      }).join("") + "</nav>";
+    }
+    var prev = a.prev_id, next = a.next_id;
+    html += '<div class="reader-nav">';
+    if (prev) html += '<button class="chip-btn" type="button" data-open="' + esc(prev) + '">Previous</button>';
+    if (next) html += '<button class="chip-btn" type="button" data-open="' + esc(next) + '">Next</button>';
+    html += "</div>";
+    return html;
+  }
+
   function renderReader(a) {
     var blocks = a.blocks && a.blocks.length ? a.blocks : String(a.body_text || "").split(/\n\s*\n/).map(function (t) { return { type: "paragraph", text: t }; });
     $("#prose").innerHTML =
@@ -261,6 +333,7 @@
       '<h1 class="prose-title">' + esc(a.title) + '</h1>' +
       '<div class="prose-sub"><span>' + a.read_time_min + ' min read</span><span class="kind">' + esc(KIND[a.content_type] || "Post") + '</span>' +
         (API.isSample ? '<span>Sample data</span>' : '') + '</div>' +
+      postExtras(a) +
       renderBlocks(blocks) +
       endFooter(a);
     $("#readerBarTitle").textContent = a.title;
@@ -282,7 +355,15 @@
   }
 
   function maxScroll() { return Math.max(0, readerScroll.scrollHeight - readerScroll.clientHeight); }
-  function ratioNow() { var m = maxScroll(); return m <= 0 ? 1 : Math.max(0, Math.min(1, readerScroll.scrollTop / m)); }
+  function ratioNow() {
+    var m = maxScroll();
+    // A short post that fits the viewport is not finished just because it cannot scroll.
+    if (m <= 0) return current && current.status === "done" ? 1 : 0;
+    return Math.max(0, Math.min(1, readerScroll.scrollTop / m));
+  }
+  function readerVisible() {
+    return state.readerOpen && !$("#reader").hidden && document.body.dataset.screen !== "history";
+  }
 
   function paragraphNow() {
     var top = readerScroll.getBoundingClientRect().top + 80;
@@ -309,7 +390,7 @@
       if (a.status === "unread" && payload.scroll_progress > 0.005) a.status = "reading";
       current.scroll_progress = payload.scroll_progress;
     }
-    if (r >= AUTO_DONE && current.status !== "done") completeArticle(id, "finished");
+    if (r >= AUTO_DONE && current.status !== "done" && maxScroll() > 0 && !state.suppressAutoDone) completeArticle(id, "finished");
     else updateQueueRow(id);
   }
 
@@ -380,6 +461,7 @@
       }
       renderReader(full);
       syncScreens();
+      detectBookMode();
       renderQueue();
       savePrefs();
       restoreScroll(full);
@@ -426,6 +508,7 @@
       return reloadArticles();
     }).then(function () {
       var b = byId(id);
+      state.suppressAutoDone = true;
       if (current && current.id === id && b) { current.status = b.status; current.completed_reason = null; updateDoneButton(current); refreshFooter(); }
       renderQueue();
       if (state.view === "history") renderHistory();
@@ -689,6 +772,11 @@
       return;
     }
     if (t.dataset.open) { onArticleTap(t.dataset.open); return; }
+    if (t.dataset.pin) { var pa = byId(t.dataset.pin); API.setQueue(t.dataset.pin, { pinned: !(pa && pa.pinned) }).then(reloadArticles).then(renderAll); return; }
+    if (t.dataset.snooze) { var until = new Date(Date.now() + 864e5).toISOString(); API.setQueue(t.dataset.snooze, { snoozed_until: until }).then(reloadArticles).then(renderAll); return; }
+    if (t.dataset.dismiss) { API.setQueue(t.dataset.dismiss, { dismissed: true }).then(reloadArticles).then(function () { closeReader(); renderAll(); }); return; }
+    if (t.dataset.readLink) { API.importUrl(t.dataset.readLink).then(function (art) { return reloadArticles().then(function () { openReader(art.id); }); }).catch(function () { showToast("Could not fetch that article"); }); return; }
+    if (t.dataset.toc != null) { var h = $$("#prose h2")[Number(t.dataset.toc)]; if (h) h.scrollIntoView({ block: "start" }); return; }
     if (t.dataset.sheetRead) { openReader(t.dataset.sheetRead); return; }
     if (t.dataset.sheetDone) { var sid = t.dataset.sheetDone; closeSheet(); completeArticle(sid, "marked_done", { undo: true }); return; }
     if (t.hasAttribute("data-sheet-close")) { closeSheet(); return; }
@@ -756,7 +844,7 @@
     moveDockIndicator();
   });
 
-  function flush() { if (current && state.readerOpen) persistProgress(true); }
+  function flush() { if (current && readerVisible()) persistProgress(true); }
   window.addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flush(); });
 
@@ -768,7 +856,7 @@
   API.init().then(function () {
     return reloadArticles();
   }).then(function () {
-    // Restore where the reader left off.
+    // Restore where Andy left off.
     state.view = prefs.view === "history" ? "history" : "queue";
     renderAll();
     syncScreens();
@@ -780,9 +868,116 @@
     // sync only records the time; fresh samples arrive when Sync is tapped.
     // Live mode refreshes quietly on open. Sample mode waits for a manual Sync
     // so the two fresh sample bookmarks arrive when the button is tapped.
-    if (!API.isSample) doSync(false);
+    if (!API.isSample) {
+      API.syncStatus().then(function () { renderQueue(); });
+      API.flushPending && API.flushPending();
+      API.prefetchUnread && API.prefetchUnread(state.articles);
+      handleShareTarget();
+    }
     document.body.dataset.ready = "true";
+  }).catch(function (err) {
+    document.body.dataset.ready = "true";
+    showToast(err && err.cancelled ? "API token required" : "Could not load Folio");
   });
+
+  function handleShareTarget() {
+    var params = new URLSearchParams(location.search);
+    var url = params.get("url") || params.get("text") || "";
+    var m = url.match(/https?:\/\/\S+/);
+    if (!m || !API.importUrl) return;
+    API.importUrl(m[0]).then(function (art) {
+      return reloadArticles().then(function () { openReader(art.id); });
+    }).catch(function () { showToast("Could not add that link"); });
+  }
+
+  function toggleSearch(on) {
+    var row = $("#searchRow");
+    if (!row) return;
+    row.hidden = !on;
+    if (on) $("#searchInput").focus();
+    else { state.query = ""; $("#searchInput").value = ""; renderQueue(); }
+  }
+  $("#queueSearchBtn") && $("#queueSearchBtn").addEventListener("click", function () { toggleSearch($("#searchRow").hidden); });
+  $("#searchBtn") && $("#searchBtn").addEventListener("click", function () { toggleSearch($("#searchRow").hidden); });
+  $("#searchClose") && $("#searchClose").addEventListener("click", function () { toggleSearch(false); });
+  $("#searchInput") && $("#searchInput").addEventListener("input", function () {
+    state.query = $("#searchInput").value;
+    renderQueue();
+    if (state.query && current) jumpToMatch(state.query);
+  });
+  function jumpToMatch(q) {
+    var nodes = $$("[data-idx]", $("#prose"));
+    q = q.toLowerCase();
+    for (var i = 0; i < nodes.length; i++) {
+      if ((nodes[i].textContent || "").toLowerCase().indexOf(q) !== -1) {
+        nodes[i].scrollIntoView({ block: "center" });
+        nodes[i].classList.add("is-match");
+        break;
+      }
+    }
+  }
+
+  $("#tocBtn") && $("#tocBtn").addEventListener("click", function () {
+    var nav = $("#tocNav");
+    if (nav) nav.hidden = !nav.hidden;
+  });
+  var THEMES = ["night", "sepia", "daylight"];
+  function applyTheme() {
+    var theme = prefs.theme || "night";
+    document.body.dataset.theme = theme;
+  }
+  $("#themeBtn") && $("#themeBtn").addEventListener("click", function () {
+    var cur = prefs.theme || "night";
+    prefs.theme = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
+    savePrefs();
+    applyTheme();
+  });
+  applyTheme();
+
+  function viewportSegments() {
+    var segs = window.viewport && window.viewport.segments;
+    return segs && segs.length ? segs : null;
+  }
+  function detectBookMode() {
+    var w = window.innerWidth, h = window.innerHeight || 1;
+    var segs = viewportSegments();
+    var side = false, stacked = false;
+    if (segs && segs.length >= 2) {
+      side = Math.abs(segs[0].top - segs[1].top) < 8 && segs[0].left !== segs[1].left;
+      stacked = Math.abs(segs[0].left - segs[1].left) < 8 && segs[0].top !== segs[1].top;
+    } else if (window.matchMedia) {
+      side = window.matchMedia("(horizontal-viewport-segments: 2)").matches;
+      stacked = window.matchMedia("(vertical-viewport-segments: 2)").matches;
+    }
+    if (!side && !stacked) {
+      if (w >= 900 && w <= 1020 && h >= 620 && h <= 720) side = true;
+      if (w >= 430 && w <= 500 && h >= 640 && h <= 720) stacked = false;
+    }
+    document.body.dataset.book = side && state.readerOpen ? "spread" : (stacked ? "stacked" : "off");
+    document.body.classList.toggle("book-spread", side && state.readerOpen);
+    document.body.classList.toggle("book-stacked", stacked);
+  }
+  var savedPara = 0;
+  window.addEventListener("resize", function () {
+    if (current) savedPara = paragraphNow();
+    detectBookMode();
+    if (current && state.readerOpen) {
+      restoring = true;
+      var node = $('#prose [data-idx="' + savedPara + '"]');
+      if (node) node.scrollIntoView({ block: "start" });
+      setTimeout(function () { restoring = false; }, 80);
+    }
+  });
+  detectBookMode();
+
+  var bookStartX = 0;
+  readerScroll.addEventListener("touchstart", function (e) { bookStartX = e.changedTouches[0].clientX; }, { passive: true });
+  readerScroll.addEventListener("touchend", function (e) {
+    if (document.body.dataset.book !== "spread") return;
+    var dx = e.changedTouches[0].clientX - bookStartX;
+    if (Math.abs(dx) < 40) return;
+    readerScroll.scrollLeft += dx < 0 ? readerScroll.clientWidth : -readerScroll.clientWidth;
+  }, { passive: true });
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
