@@ -1,13 +1,13 @@
 /* To-read PWA service worker — app-shell cache, network-first for API. */
-const VERSION = "folio-v7-batch";
+const VERSION = "folio-v9-hinge";
 const SHELL = [
   "./",
   "./index.html",
-  "./app.css?v=v7",
-  "./api.js?v=v7",
-  "./app.js?v=v7",
-  "./probe.js?v=v7",
-  "./fonts/fonts.css?v=v7",
+  "./app.css?v=v9",
+  "./api.js?v=v9",
+  "./app.js?v=v9",
+  "./probe.js?v=v9",
+  "./fonts/fonts.css?v=v9",
   "./manifest.webmanifest",
   "./assets/icon.svg",
   "./assets/icon-192.png",
