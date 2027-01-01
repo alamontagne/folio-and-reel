@@ -166,11 +166,14 @@
   }
   function setFocus(on) {
     if (state.foldSide && state.readerOpen) {
+      var anchor = readerVisible() ? (lastAnchor || captureReadingAnchor()) : null;
+      if (anchor) { restoring = true; layoutBusy = true; }
       state.revealList = !state.revealList;
       savePrefs();
       detectBookMode();
       applyFocus();
       syncScreens();
+      if (anchor) restoreReadingAnchorSoon(anchor);
       return;
     }
     state.focus = !!on;
@@ -479,18 +482,170 @@
   function turnBookPage(dir) {
     bookPage += dir;
     applyBookPage();
+    rememberAnchor();
     persistProgress(true);
   }
   function readerVisible() {
     return state.readerOpen && !$("#reader").hidden && document.body.dataset.screen !== "history";
   }
 
+  var lastAnchor = null;
+  var pendingAnchor = null;
+  var layoutTimer = 0;
+  var layoutBusy = false;
+
+  function readerBox() {
+    return readerScroll.getBoundingClientRect();
+  }
+  function intersectReader(node, box) {
+    var r = node.getBoundingClientRect();
+    var left = Math.max(r.left, box.left);
+    var right = Math.min(r.right, box.right);
+    var top = Math.max(r.top, box.top);
+    var bottom = Math.min(r.bottom, box.bottom);
+    if (right - left <= 2 || bottom - top <= 2) return null;
+    return { left: left, top: top, raw: r };
+  }
+  function captureReadingAnchor() {
+    var prose = $("#prose");
+    var box = readerBox();
+    var spread = bookSpreadOn();
+    var ratio = 0;
+    try { ratio = ratioNow(); } catch (e) { ratio = 0; }
+    if (!prose) return { start: true, idx: 0, fraction: 0, ratio: ratio };
+    if (!spread && readerScroll.scrollTop <= 2) {
+      return { start: true, idx: 0, fraction: 0, ratio: ratio };
+    }
+    if (spread && bookPage <= 0) {
+      var title = $(".prose-title", prose);
+      if (title && intersectReader(title, box)) {
+        return { start: true, idx: 0, fraction: 0, ratio: ratio };
+      }
+    }
+    var nodes = $$("[data-idx]", prose);
+    var best = null;
+    for (var i = 0; i < nodes.length; i++) {
+      var hit = intersectReader(nodes[i], box);
+      if (!hit) continue;
+      if (!spread) {
+        best = { node: nodes[i], hit: hit };
+        break;
+      }
+      if (!best || hit.left < best.hit.left - 2 || (Math.abs(hit.left - best.hit.left) <= 2 && hit.top < best.hit.top)) {
+        best = { node: nodes[i], hit: hit };
+      }
+    }
+    if (!best) {
+      if (!spread && readerScroll.scrollTop + readerScroll.clientHeight >= readerScroll.scrollHeight - 4 && nodes.length) {
+        var last = nodes[nodes.length - 1];
+        return { start: false, idx: Number(last.dataset.idx), fraction: 0, ratio: ratio };
+      }
+      return { start: spread && bookPage <= 0, idx: 0, fraction: 0, ratio: ratio };
+    }
+    var frac = 0;
+    if (!spread && best.hit.raw.height > 0 && best.hit.raw.top < box.top) {
+      frac = Math.max(0, Math.min(0.95, (box.top - best.hit.raw.top) / best.hit.raw.height));
+    }
+    return { start: false, idx: Number(best.node.dataset.idx), fraction: frac, ratio: ratio };
+  }
+  function rememberAnchor() {
+    if (layoutBusy || restoring) return;
+    if (!current || !readerVisible()) return;
+    lastAnchor = captureReadingAnchor();
+  }
+  function pageForNode(node) {
+    var prose = $("#prose");
+    if (!prose || !node) return 0;
+    var prev = prose.style.transform;
+    prose.style.transform = "none";
+    var stride = bookSpreadStride();
+    var proseLeft = prose.getBoundingClientRect().left;
+    var x = node.getBoundingClientRect().left - proseLeft;
+    prose.style.transform = prev;
+    if (stride <= 0) return 0;
+    var page = Math.floor(Math.max(0, x + 1) / stride);
+    var maxPage = Math.max(0, bookPageCount() - 1);
+    if (page > maxPage) page = maxPage;
+    return page;
+  }
+  function restoreReadingAnchor(anchor) {
+    if (!anchor || !current || !readerScroll) return;
+    if (anchor.start) {
+      if (bookSpreadOn()) { bookPage = 0; applyBookPage(); }
+      else { applyBookPage(); readerScroll.scrollTop = 0; }
+      setProgressBar(ratioNow());
+      return;
+    }
+    var node = anchor.idx != null ? $('#prose [data-idx="' + anchor.idx + '"]') : null;
+    if (!node) {
+      if (typeof anchor.ratio === "number") {
+        if (bookSpreadOn()) { bookPage = Math.round(anchor.ratio * maxScroll()); applyBookPage(); }
+        else { applyBookPage(); readerScroll.scrollTop = Math.round(anchor.ratio * maxScroll()); }
+      }
+      return;
+    }
+    if (bookSpreadOn()) {
+      bookPage = pageForNode(node);
+      applyBookPage();
+    } else {
+      applyBookPage();
+      var box = readerBox();
+      var nr = node.getBoundingClientRect();
+      var frac = Math.max(0, Math.min(0.95, anchor.fraction || 0));
+      readerScroll.scrollTop += (nr.top + frac * nr.height) - box.top;
+    }
+    setProgressBar(ratioNow());
+  }
+  function restoreReadingAnchorSoon(anchor) {
+    if (!anchor) {
+      restoring = false;
+      layoutBusy = false;
+      return;
+    }
+    restoring = true;
+    layoutBusy = true;
+    var apply = function () { restoreReadingAnchor(anchor); };
+    apply();
+    requestAnimationFrame(function () {
+      apply();
+      requestAnimationFrame(function () {
+        apply();
+        setTimeout(function () {
+          apply();
+          restoring = false;
+          layoutBusy = false;
+          lastAnchor = captureReadingAnchor();
+          if (current && readerVisible()) persistProgress(true);
+        }, 90);
+      });
+    });
+  }
+  function onViewportSignal() {
+    if (current && readerVisible() && !pendingAnchor && !restoring) {
+      pendingAnchor = lastAnchor || captureReadingAnchor();
+      restoring = true;
+      layoutBusy = true;
+    } else if (layoutBusy && pendingAnchor) {
+      restoring = true;
+    }
+    clearTimeout(layoutTimer);
+    layoutTimer = setTimeout(finishLayoutTransition, 70);
+  }
+  function finishLayoutTransition() {
+    var prev = state.layout;
+    detectLayout();
+    if (prev !== state.layout) syncScreens();
+    detectBookMode();
+    moveDockIndicator();
+    var anchor = pendingAnchor;
+    pendingAnchor = null;
+    if (anchor && current && state.readerOpen) restoreReadingAnchorSoon(anchor);
+    else layoutBusy = false;
+  }
+
   function paragraphNow() {
-    var top = readerScroll.getBoundingClientRect().top + 80;
-    var nodes = $$("[data-idx]", $("#prose"));
-    var idx = 0;
-    for (var i = 0; i < nodes.length; i++) { if (nodes[i].getBoundingClientRect().top <= top) idx = Number(nodes[i].dataset.idx); else break; }
-    return idx;
+    var anchor = lastAnchor && (layoutBusy || restoring) ? lastAnchor : captureReadingAnchor();
+    return anchor && anchor.idx != null ? anchor.idx : 0;
   }
 
   function setProgressBar(r) { $("#readProgressFill").style.transform = "scaleX(" + Math.max(0, Math.min(1, r)).toFixed(4) + ")"; }
@@ -504,6 +659,7 @@
     var id = current.id;
     var payload = { scroll_progress: Number(r.toFixed(4)), scroll_y: Math.round(bookSpreadOn() ? bookPage : readerScroll.scrollTop), paragraph_index: paragraphNow() };
     API.saveProgress(id, payload);
+    rememberAnchor();
     var a = byId(id);
     if (a) {
       a.scroll_progress = payload.scroll_progress; a.scroll_y = payload.scroll_y; a.paragraph_index = payload.paragraph_index;
@@ -527,6 +683,7 @@
   readerScroll.addEventListener("scroll", function () {
     if (restoring) return;
     setProgressBar(ratioNow());
+    rememberAnchor();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(persistProgress, 120);
   }, { passive: true });
@@ -565,7 +722,7 @@
     apply();
     requestAnimationFrame(function () {
       apply();
-      setTimeout(function () { apply(); restoring = false; lastSavedRatio = ratioNow(); }, 80);
+      setTimeout(function () { apply(); restoring = false; lastSavedRatio = ratioNow(); rememberAnchor(); }, 80);
     });
     if (a.status !== "done" && a.scroll_progress > 0.01 && a.scroll_progress < AUTO_DONE) showResumePill("Resumed at " + pct(a.scroll_progress) + "%");
   }
@@ -610,6 +767,8 @@
       current = full;
       state.openId = id;
       state.readerOpen = true;
+      lastAnchor = null;
+      pendingAnchor = null;
       if (!opts.keepSpread) state.revealList = false;
       if (state.view === "history" && !opts.keepHistory) state.view = "queue";
       if (full.status === "unread") {
@@ -636,6 +795,8 @@
     persistProgress(true);
     state.readerOpen = false;
     state.revealList = false;
+    lastAnchor = null;
+    pendingAnchor = null;
     if (!opts.fromPop && readerHistoryOn) {
       readerHistoryOn = false;
       ignorePop = true;
@@ -1028,12 +1189,31 @@
     }
   });
 
-  window.addEventListener("resize", function () {
-    var prev = state.layout;
-    detectLayout();
-    if (prev !== state.layout) { syncScreens(); }
-    moveDockIndicator();
-  });
+  window.addEventListener("resize", onViewportSignal);
+  window.addEventListener("orientationchange", onViewportSignal);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", onViewportSignal);
+  }
+  if (window.matchMedia) {
+    [
+      "(horizontal-viewport-segments: 2)",
+      "(vertical-viewport-segments: 2)",
+      "(min-width: 720px) and (min-aspect-ratio: 11/10)",
+      "(min-width: 960px)",
+      "(orientation: landscape)"
+    ].forEach(function (q) {
+      var mq = window.matchMedia(q);
+      if (mq.addEventListener) mq.addEventListener("change", onViewportSignal);
+      else if (mq.addListener) mq.addListener(onViewportSignal);
+    });
+  }
+  if (window.ResizeObserver) {
+    var layoutRo = new ResizeObserver(function () { onViewportSignal(); });
+    layoutRo.observe(document.documentElement);
+  }
+  if (window.viewport && window.viewport.addEventListener) {
+    window.viewport.addEventListener("resize", onViewportSignal);
+  }
 
   function flush() { if (current && readerVisible()) persistProgress(true); }
   window.addEventListener("pagehide", flush);
@@ -1149,18 +1329,6 @@
     applyFocus();
     applyBookPage();
   }
-  var savedPara = 0;
-  window.addEventListener("resize", function () {
-    if (current) savedPara = paragraphNow();
-    detectBookMode();
-    if (current && state.readerOpen) {
-      restoring = true;
-      applyBookPage();
-      var node = $('#prose [data-idx="' + savedPara + '"]');
-      if (node && !bookSpreadOn()) node.scrollIntoView({ block: "start" });
-      setTimeout(function () { restoring = false; }, 80);
-    }
-  });
   detectBookMode();
 
   var bookStartX = 0;
