@@ -27,6 +27,8 @@
     fontIdx: 2,
     layout: "single",
     newIds: {},
+    revealList: false,    // unfolded Duo: show queue beside the reader
+    foldSide: false,      // side-by-side fold / book-spread viewport
   };
 
   var prefs = loadPrefs();
@@ -88,6 +90,51 @@
   }
 
   /* ------------------------------------------------------------ Layout */
+  var HINGE_DEAD = 48;
+  function viewportSegments() {
+    var segs = window.viewport && window.viewport.segments;
+    return segs && segs.length ? segs : null;
+  }
+  function sideFoldMetrics() {
+    var w = window.innerWidth;
+    var h = window.innerHeight || 1;
+    var segs = viewportSegments();
+    var side = false;
+    var hingeStart = w / 2;
+    var hingeEnd = w / 2;
+    if (segs && segs.length >= 2) {
+      var a = segs[0], b = segs[1];
+      var left = a.left <= b.left ? a : b;
+      var right = a.left <= b.left ? b : a;
+      side = Math.abs(left.top - right.top) < 8 && left.left !== right.left;
+      if (side) {
+        hingeStart = left.left + left.width;
+        hingeEnd = right.left;
+      }
+    } else if (window.matchMedia) {
+      side = window.matchMedia("(horizontal-viewport-segments: 2)").matches;
+    }
+    if (!side && w >= 900 && w <= 1020 && h >= 620 && h <= 720) side = true;
+    if (side && hingeEnd - hingeStart < HINGE_DEAD) {
+      var mid = (hingeStart + hingeEnd) / 2;
+      hingeStart = mid - HINGE_DEAD / 2;
+      hingeEnd = mid + HINGE_DEAD / 2;
+    }
+    return { side: side, hingeStart: hingeStart, hingeEnd: hingeEnd, width: w };
+  }
+  function applyHingeMetrics() {
+    var m = sideFoldMetrics();
+    var root = document.documentElement;
+    var dead = Math.max(HINGE_DEAD, m.hingeEnd - m.hingeStart);
+    var mid = (m.hingeStart + m.hingeEnd) / 2;
+    var start = mid - dead / 2;
+    var end = mid + dead / 2;
+    root.style.setProperty("--hinge-dead", dead + "px");
+    root.style.setProperty("--hinge-half", (dead / 2) + "px");
+    root.style.setProperty("--pane-left", start + "px");
+    root.style.setProperty("--pane-right", (m.width - end) + "px");
+    state.foldSide = !!m.side;
+  }
   function detectLayout() {
     var w = window.innerWidth;
     var h = window.innerHeight || 1;
@@ -97,18 +144,35 @@
     var next = !dual ? "single" : (w >= 1220 ? "desktop" : "duo");
     state.layout = next;
     document.body.dataset.layout = next;
+    applyHingeMetrics();
   }
   /* Focus mode: only meaningful on split layouts while an article is open. */
   function applyFocus() {
-    var on = !!state.focus;
+    var foldReader = state.foldSide && state.readerOpen;
+    var on = !!state.focus && !foldReader;
     document.body.classList.toggle("focus-mode", on);
     var btn = $("#focusBtn");
     if (!btn) return;
+    if (foldReader) {
+      var listShown = !!state.revealList;
+      btn.setAttribute("aria-pressed", listShown ? "true" : "false");
+      btn.setAttribute("aria-label", listShown ? "Hide queue" : "Show queue");
+      btn.title = listShown ? "Hide queue (F)" : "Show queue (F)";
+      return;
+    }
     btn.setAttribute("aria-pressed", on ? "true" : "false");
     btn.setAttribute("aria-label", on ? "Exit focus mode" : "Focus mode");
     btn.title = on ? "Exit focus mode (F)" : "Focus mode (F)";
   }
   function setFocus(on) {
+    if (state.foldSide && state.readerOpen) {
+      state.revealList = !state.revealList;
+      savePrefs();
+      detectBookMode();
+      applyFocus();
+      syncScreens();
+      return;
+    }
     state.focus = !!on;
     savePrefs();
     applyFocus();
@@ -246,6 +310,7 @@
       if (inList) { html += "</ul>"; inList = false; }
       if (b.type === "heading") html += '<h2 data-idx="' + i + '">' + t + "</h2>";
       else if (b.type === "quote") html += '<blockquote data-idx="' + i + '">' + t + "</blockquote>";
+      else if (b.type === "code" || b.type === "pre") html += '<pre data-idx="' + i + '"><code>' + t + "</code></pre>";
       else if (b.type === "image") { var src = mediaSrc(b.url); if (src) html += '<figure data-idx="' + i + '"><img src="' + esc(src) + '" alt="' + esc(b.alt || "") + '" loading="lazy" />' + (b.alt ? "<figcaption>" + esc(b.alt) + "</figcaption>" : "") + "</figure>"; }
       else if (b.type) html += '<p data-idx="' + i + '">' + linkify(b.text || "") + "</p>";
     });
@@ -270,6 +335,20 @@
     var open = state.articles.filter(function (a) { return a.status !== "done" && a.id !== excludeId; });
     open = open.sort(function (a, b) { return new Date(b.published_at) - new Date(a.published_at); });
     return open.filter(function (a) { return a.status === "reading"; })[0] || open[0] || null;
+  }
+  function neighborIds(article) {
+    if (article && (article.prev_id || article.next_id)) {
+      return { prev: article.prev_id || null, next: article.next_id || null };
+    }
+    var ordered = state.articles.slice().sort(function (a, b) {
+      return new Date(b.published_at) - new Date(a.published_at);
+    });
+    var idx = -1;
+    for (var i = 0; i < ordered.length; i++) if (ordered[i].id === article.id) { idx = i; break; }
+    return {
+      prev: idx > 0 ? ordered[idx - 1].id : null,
+      next: idx >= 0 && idx < ordered.length - 1 ? ordered[idx + 1].id : null
+    };
   }
 
   function linkify(text) {
@@ -318,10 +397,10 @@
         return '<button type="button" data-toc="' + i + '">' + esc(h.text) + "</button>";
       }).join("") + "</nav>";
     }
-    var prev = a.prev_id, next = a.next_id;
+    var nav = neighborIds(a);
     html += '<div class="reader-nav">';
-    if (prev) html += '<button class="chip-btn" type="button" data-open="' + esc(prev) + '">Previous</button>';
-    if (next) html += '<button class="chip-btn" type="button" data-open="' + esc(next) + '">Next</button>';
+    if (nav.prev) html += '<button class="chip-btn" type="button" data-open="' + esc(nav.prev) + '">Previous</button>';
+    if (nav.next) html += '<button class="chip-btn" type="button" data-open="' + esc(nav.next) + '">Next</button>';
     html += "</div>";
     return html;
   }
@@ -354,12 +433,53 @@
     if (f) f.outerHTML = endFooter(current);
   }
 
-  function maxScroll() { return Math.max(0, readerScroll.scrollHeight - readerScroll.clientHeight); }
+  function bookSpreadOn() { return document.body.classList.contains("book-spread"); }
+  var bookPage = 0;
+  function bookSpreadStride() {
+    var prose = $("#prose");
+    if (!prose) return readerScroll.clientWidth;
+    var cs = getComputedStyle(prose);
+    var gap = parseFloat(cs.columnGap) || HINGE_DEAD;
+    var padL = parseFloat(cs.paddingLeft) || 0;
+    var padR = parseFloat(cs.paddingRight) || 0;
+    var content = Math.max(0, prose.clientWidth - padL - padR);
+    var colW = Math.max(0, (content - gap) / 2);
+    return 2 * (colW + gap);
+  }
+  function bookPageCount() {
+    var stride = bookSpreadStride();
+    if (stride <= 0) return 1;
+    var extra = Math.max(0, $("#prose").scrollWidth - $("#prose").clientWidth);
+    return Math.max(1, Math.round(extra / stride) + 1);
+  }
+  function applyBookPage() {
+    var prose = $("#prose");
+    if (!prose) return;
+    if (!bookSpreadOn()) {
+      prose.style.transform = "";
+      bookPage = 0;
+      return;
+    }
+    var maxPage = Math.max(0, bookPageCount() - 1);
+    if (bookPage > maxPage) bookPage = maxPage;
+    if (bookPage < 0) bookPage = 0;
+    prose.style.transform = "translateX(" + (-bookPage * bookSpreadStride()) + "px)";
+  }
+  function maxScroll() {
+    if (bookSpreadOn()) return Math.max(0, bookPageCount() - 1);
+    return Math.max(0, readerScroll.scrollHeight - readerScroll.clientHeight);
+  }
   function ratioNow() {
     var m = maxScroll();
     // A short post that fits the viewport is not finished just because it cannot scroll.
     if (m <= 0) return current && current.status === "done" ? 1 : 0;
-    return Math.max(0, Math.min(1, readerScroll.scrollTop / m));
+    var pos = bookSpreadOn() ? bookPage : readerScroll.scrollTop;
+    return Math.max(0, Math.min(1, pos / m));
+  }
+  function turnBookPage(dir) {
+    bookPage += dir;
+    applyBookPage();
+    persistProgress(true);
   }
   function readerVisible() {
     return state.readerOpen && !$("#reader").hidden && document.body.dataset.screen !== "history";
@@ -382,7 +502,7 @@
     if (!force && Math.abs(r - lastSavedRatio) < 0.002) return;
     lastSavedRatio = r;
     var id = current.id;
-    var payload = { scroll_progress: Number(r.toFixed(4)), scroll_y: Math.round(readerScroll.scrollTop), paragraph_index: paragraphNow() };
+    var payload = { scroll_progress: Number(r.toFixed(4)), scroll_y: Math.round(bookSpreadOn() ? bookPage : readerScroll.scrollTop), paragraph_index: paragraphNow() };
     API.saveProgress(id, payload);
     var a = byId(id);
     if (a) {
@@ -433,7 +553,13 @@
         // Prefer the exact pixel if it agrees with the saved ratio (same layout).
         if (a.scroll_y > 0 && m > 0 && Math.abs(a.scroll_y / m - a.scroll_progress) < 0.03) y = Math.min(a.scroll_y, m);
       }
-      readerScroll.scrollTop = y;
+      if (bookSpreadOn()) {
+        bookPage = a.scroll_progress > 0 ? Math.round(a.scroll_progress * Math.max(1, bookPageCount() - 1)) : 0;
+        applyBookPage();
+      } else {
+        readerScroll.scrollTop = y;
+        applyBookPage();
+      }
       setProgressBar(m <= 0 ? 0 : y / m);
     };
     apply();
@@ -444,15 +570,47 @@
     if (a.status !== "done" && a.scroll_progress > 0.01 && a.scroll_progress < AUTO_DONE) showResumePill("Resumed at " + pct(a.scroll_progress) + "%");
   }
 
+  var queueScrollTop = 0;
+  var queueScrollLocked = false;
+  var readerHistoryOn = false;
+  var ignorePop = false;
+  function rememberQueueScroll() {
+    var sc = $("#queueScroll");
+    if (sc && !state.readerOpen) {
+      queueScrollTop = sc.scrollTop;
+      queueScrollLocked = true;
+    }
+  }
+  function restoreQueueScroll() {
+    var sc = $("#queueScroll");
+    if (!sc) return;
+    sc.scrollTop = queueScrollTop;
+  }
+  function pushReaderHistory(id) {
+    var payload = { folio: "reader", id: id };
+    try {
+      if (readerHistoryOn) history.replaceState(payload, "");
+      else {
+        history.pushState(payload, "");
+        readerHistoryOn = true;
+      }
+    } catch (e) {}
+  }
+  function requestCloseReader() {
+    closeReader();
+  }
+
   function openReader(id, opts) {
     opts = opts || {};
     closeSheet(true);
+    if (!state.readerOpen && !queueScrollLocked) rememberQueueScroll();
     return API.get(id).then(function (full) {
       var summary = byId(id);
       if (summary) full = Object.assign({}, full, { status: summary.status, scroll_progress: summary.scroll_progress, scroll_y: summary.scroll_y, completed_reason: summary.completed_reason });
       current = full;
       state.openId = id;
       state.readerOpen = true;
+      if (!opts.keepSpread) state.revealList = false;
       if (state.view === "history" && !opts.keepHistory) state.view = "queue";
       if (full.status === "unread") {
         full.status = "reading";
@@ -462,19 +620,37 @@
       renderReader(full);
       syncScreens();
       detectBookMode();
+      applyFocus();
+      bookPage = 0;
+      applyBookPage();
       renderQueue();
       savePrefs();
       restoreScroll(full);
+      if (!opts.silentHistory) pushReaderHistory(id);
       if (!opts.silent) readerScroll.focus({ preventScroll: true });
     });
   }
 
-  function closeReader() {
+  function closeReader(opts) {
+    opts = opts || {};
     persistProgress(true);
     state.readerOpen = false;
+    state.revealList = false;
+    if (!opts.fromPop && readerHistoryOn) {
+      readerHistoryOn = false;
+      ignorePop = true;
+      try { history.back(); } catch (e) { ignorePop = false; }
+    } else {
+      readerHistoryOn = false;
+    }
     savePrefs();
+    detectBookMode();
+    applyFocus();
     syncScreens();
     renderQueue();
+    restoreQueueScroll();
+    requestAnimationFrame(restoreQueueScroll);
+    queueScrollLocked = false;
   }
 
   /* ------------------------------------------------------------ Completion */
@@ -499,7 +675,7 @@
   function persistProgressSnapshotOnly() {
     if (!current) return;
     var r = ratioNow();
-    API.saveProgress(current.id, { scroll_progress: Number(r.toFixed(4)), scroll_y: Math.round(readerScroll.scrollTop), paragraph_index: paragraphNow() });
+    API.saveProgress(current.id, { scroll_progress: Number(r.toFixed(4)), scroll_y: Math.round(bookSpreadOn() ? bookPage : readerScroll.scrollTop), paragraph_index: paragraphNow() });
   }
   function undoDone(id) {
     var a = byId(id);
@@ -561,6 +737,7 @@
   function onArticleTap(id) {
     var a = byId(id);
     if (!a) return;
+    rememberQueueScroll();
     if (isLong(a) && a.status !== "done") {
       if (isDual() && state.view === "history") { state.view = "queue"; syncScreens(); renderQueue(); }
       // Make sure the summary has its text (live list rows include short_summary).
@@ -771,7 +948,12 @@
       if (e.target.id === "sheetBackdrop") closeSheet();
       return;
     }
-    if (t.dataset.open) { onArticleTap(t.dataset.open); return; }
+    if (t.dataset.open) {
+      if (state.readerOpen && t.closest && t.closest(".reader-nav, .reader-end, .toc")) {
+        openReader(t.dataset.open, { keepSpread: true });
+      } else onArticleTap(t.dataset.open);
+      return;
+    }
     if (t.dataset.pin) { var pa = byId(t.dataset.pin); API.setQueue(t.dataset.pin, { pinned: !(pa && pa.pinned) }).then(reloadArticles).then(renderAll); return; }
     if (t.dataset.snooze) { var until = new Date(Date.now() + 864e5).toISOString(); API.setQueue(t.dataset.snooze, { snoozed_until: until }).then(reloadArticles).then(renderAll); return; }
     if (t.dataset.dismiss) { API.setQueue(t.dataset.dismiss, { dismissed: true }).then(reloadArticles).then(function () { closeReader(); renderAll(); }); return; }
@@ -794,9 +976,13 @@
     if (t.dataset.filter) { state.filter = t.dataset.filter; savePrefs(); renderQueue(); return; }
   });
 
+  $("#queueScroll").addEventListener("scroll", function () {
+    if (!state.readerOpen && !queueScrollLocked) queueScrollTop = $("#queueScroll").scrollTop;
+  }, { passive: true });
+  $("#queueScroll").addEventListener("pointerdown", rememberQueueScroll, true);
   $("#syncBtn").addEventListener("click", function () { doSync(true); });
   $("#sortBtn").addEventListener("click", function () { state.order = state.order === "asc" ? "desc" : "asc"; savePrefs(); renderQueue(); });
-  $("#backBtn").addEventListener("click", closeReader);
+  $("#backBtn").addEventListener("click", requestCloseReader);
   $("#historyBack").addEventListener("click", function () { state.view = "queue"; savePrefs(); syncScreens(); renderQueue(); });
   $("#markDoneBtn").addEventListener("click", function () {
     if (!current) return;
@@ -811,14 +997,19 @@
     if (next === state.fontIdx) return;
     var r = ratioNow();
     state.fontIdx = next; applyFont(); savePrefs();
-    requestAnimationFrame(function () { restoring = true; readerScroll.scrollTop = Math.round(r * maxScroll()); setTimeout(function () { restoring = false; }, 50); });
+    requestAnimationFrame(function () {
+      restoring = true;
+      if (bookSpreadOn()) { bookPage = Math.round(r * maxScroll()); applyBookPage(); }
+      else readerScroll.scrollTop = Math.round(r * maxScroll());
+      setTimeout(function () { restoring = false; }, 50);
+    });
   }
 
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {
       if (!sheetLayer.hidden) { closeSheet(); return; }
       if (state.focus && focusAvailable()) { setFocus(false); return; }
-      if (!isDual() && state.readerOpen) closeReader();
+      if (state.readerOpen) { requestCloseReader(); return; }
     }
     if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
       var t = e.target;
@@ -849,6 +1040,12 @@
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flush(); });
 
   /* ------------------------------------------------------------ Boot */
+  try { history.replaceState({ folio: "root" }, ""); } catch (e) {}
+  window.addEventListener("popstate", function () {
+    if (ignorePop) { ignorePop = false; return; }
+    if (!sheetLayer.hidden) { closeSheet(); return; }
+    if (state.readerOpen) closeReader({ fromPop: true });
+  });
   detectLayout();
   applyFont();
   applyFocus();
@@ -934,28 +1131,23 @@
   });
   applyTheme();
 
-  function viewportSegments() {
-    var segs = window.viewport && window.viewport.segments;
-    return segs && segs.length ? segs : null;
-  }
   function detectBookMode() {
+    applyHingeMetrics();
     var w = window.innerWidth, h = window.innerHeight || 1;
     var segs = viewportSegments();
-    var side = false, stacked = false;
+    var side = !!state.foldSide, stacked = false;
     if (segs && segs.length >= 2) {
-      side = Math.abs(segs[0].top - segs[1].top) < 8 && segs[0].left !== segs[1].left;
       stacked = Math.abs(segs[0].left - segs[1].left) < 8 && segs[0].top !== segs[1].top;
     } else if (window.matchMedia) {
-      side = window.matchMedia("(horizontal-viewport-segments: 2)").matches;
       stacked = window.matchMedia("(vertical-viewport-segments: 2)").matches;
     }
-    if (!side && !stacked) {
-      if (w >= 900 && w <= 1020 && h >= 620 && h <= 720) side = true;
-      if (w >= 430 && w <= 500 && h >= 640 && h <= 720) stacked = false;
-    }
-    document.body.dataset.book = side && state.readerOpen ? "spread" : (stacked ? "stacked" : "off");
-    document.body.classList.toggle("book-spread", side && state.readerOpen);
+    if (!stacked && w >= 430 && w <= 500 && h >= 640 && h <= 720) stacked = false;
+    var spread = side && state.readerOpen && !state.revealList;
+    document.body.dataset.book = spread ? "spread" : (stacked ? "stacked" : "off");
+    document.body.classList.toggle("book-spread", spread);
     document.body.classList.toggle("book-stacked", stacked);
+    applyFocus();
+    applyBookPage();
   }
   var savedPara = 0;
   window.addEventListener("resize", function () {
@@ -963,8 +1155,9 @@
     detectBookMode();
     if (current && state.readerOpen) {
       restoring = true;
+      applyBookPage();
       var node = $('#prose [data-idx="' + savedPara + '"]');
-      if (node) node.scrollIntoView({ block: "start" });
+      if (node && !bookSpreadOn()) node.scrollIntoView({ block: "start" });
       setTimeout(function () { restoring = false; }, 80);
     }
   });
@@ -976,7 +1169,7 @@
     if (document.body.dataset.book !== "spread") return;
     var dx = e.changedTouches[0].clientX - bookStartX;
     if (Math.abs(dx) < 40) return;
-    readerScroll.scrollLeft += dx < 0 ? readerScroll.clientWidth : -readerScroll.clientWidth;
+    turnBookPage(dx < 0 ? 1 : -1);
   }, { passive: true });
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
